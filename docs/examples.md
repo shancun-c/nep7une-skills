@@ -25,7 +25,7 @@ test -f "$INSTALLED/SKILL.md"
 test -f "$INSTALLED/.nep7une-install.json"
 ```
 
-## 2. Repeat an update while preserving unrelated local data
+## 2. Reinstall the same package while preserving unrelated local data
 
 Continue in the same Bash session after example 1. Use only this disposable
 installation, not a personal runtime directory.
@@ -38,8 +38,14 @@ grep -Fx 'Synthetic local state' "$INSTALLED/example-local-state.txt"
 test -f "$INSTALLED/.nep7une-install.json"
 ```
 
-This tests preservation of an unrelated file, not migration of every possible
-runtime state. See [maintenance](maintenance.md) before updating a real install.
+The checkout and package content are unchanged. The preview reports
+`Dry run: no files, locks or directories written.`; the next installer run
+reports `Already up to date: <target>`. The final `grep` prints
+`Synthetic local state`, confirming that the unrelated file remains.
+
+This demonstrates a no-change reinstall, not an upgrade to a different package
+version or migration of runtime state. See [maintenance](maintenance.md) before
+updating a real install.
 
 ## 3. Preview and verify a Canvas repair on synthetic data
 
