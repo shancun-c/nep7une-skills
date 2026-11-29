@@ -179,6 +179,10 @@ Treat `log.md` as the active maintenance log, not an eternal append-only dump.
 
 Log policy:
 
+For a read-only audit or lint request, report log findings and recommendations
+without updating or rotating logs. Apply log maintenance only within requested
+repair scope; the logging and rotation guidance below does not authorize writes.
+
 - log only meaningful maintenance actions such as ingest, audit, lint, repair, bulk retagging, restructuring, or source refresh
 - do not log ordinary chat answers unless the answer is explicitly filed into the vault
 - rotate the active log when it becomes hard to scan, for example after a few hundred entries, several months of activity, or obvious performance/readability drift

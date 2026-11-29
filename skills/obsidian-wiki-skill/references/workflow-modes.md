@@ -96,7 +96,9 @@ Audit scope:
 
 Default rule:
 
-- read first, then propose or apply targeted fixes
+- read first and report findings and recommendations
+- apply targeted fixes only when the user asks for fixes or the task clearly includes repair
+- a health check alone writes nothing, including log entries, archives, or navigation updates
 
 ### `lint` sub-mode
 
@@ -144,7 +146,9 @@ Rules:
 
 When a vault uses `log.md`, treat it as a recent operational journal rather than a permanent monolith.
 
-Preferred behavior:
+During read-only lint, report log backlog and recommend maintenance without
+updating or rotating logs. The following actions apply only within requested
+repair scope:
 
 1. Keep `log.md` short enough to scan quickly.
 2. Rotate older entries into archival files such as `log-2026.md` or another vault-native naming pattern.
