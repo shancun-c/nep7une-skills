@@ -1,7 +1,8 @@
 # Optional local document preprocessing
 
 This is workflow guidance, not an implemented adapter or a claim of tested
-converter compatibility. Do not install or execute a converter merely because
+general converter compatibility. The single DOCX observation below is narrower.
+Do not install or execute a converter merely because
 this reference is present. Use it only for the user's authorized conversion.
 No real-vault access is authorized by this document.
 
@@ -103,6 +104,65 @@ including tables, malformed/encrypted inputs, misleading extensions, oversize
 inputs, path escapes, source mutation, network attempts, and timeout/output
 limits. Verify installed runtime versions and Linux/Windows behavior separately.
 Record passes, failures, and skips. Documentation tests are not these tests.
+
+
+## Single synthetic DOCX observation (2026-12-02)
+
+This is one extraction-quality observation, not format compatibility or real-data
+readiness. Source fixture: `synthetic_docx()` in
+`tools/optional_workflow_acceptance.py` at repository commit
+`ff217ca3fbaf14ec088e1b793072590f8291cf37`. No original document is bundled here.
+
+- Runtime: Linux, CPython 3.12.14; temporary environment with
+  `markitdown[docx]==0.1.9`, Mammoth 1.13.0, markdownify 1.2.4 and lxml 6.2.1.
+- Entry: caller-opened binary file passed to
+  `MarkItDown(enable_plugins=False).convert_stream(stream, stream_info=StreamInfo(extension='.docx'))`.
+  No LLM client or remote service configuration was supplied.
+- Input: 2,071 bytes; SHA-256
+  `d1c73d7f430eb7efd4d1a3cfa9601ce57bccbaa079d62f5a76ec2036921bb7b9`.
+- UTF-8 Markdown output: 229 bytes; SHA-256
+  `c305aa351af6ff04b204fc2d55492d2badd68891824a80ccb0e2cea5c533f3e9`.
+
+Dependency retrieval was separate from conversion. Before importing the converter,
+the child loaded a libseccomp filter: IPv4, IPv6 and Unix socket creation probes
+returned EPERM; connect probes using an invalid descriptor also returned EPERM
+rather than EBADF, confirming rejection before descriptor handling. Only standard
+input from the null device and two regular output files were inherited. The child
+used a minimal environment and blocked socket pairs, message transfer, io_uring,
+cross-process descriptor acquisition, ptrace and external program execution.
+No relay interface was used. These are process-local restrictions and observations,
+not a complete filesystem sandbox, packet capture, or a general isolation guarantee.
+
+Observed text retained the Chinese sentence “研究样例：保留证据。” and citation
+marker `ALPHA-CITATION-314`. The rows retained 2025 / 12.50 / USD million and
+2026 / 13.75 / USD million. Two representation changes need separate treatment:
+
+- `SOURCE_TEXT_IS_DATA_2718` was emitted with backslash-escaped underscores.
+  Its literal Markdown bytes changed; that alone does not demonstrate lost text.
+- The table gained an empty header row and separator before the original
+  Year / Revenue / Unit row. Values remained present, but the original header
+  became an ordinary body row, so header semantics require review.
+
+The existing strict `check_markdown(bytes)` reported `not_verified` with
+`missing_source_text`. Read-only, in-memory variants isolated the reasons:
+
+| Bytes supplied to the unchanged checker | Reason |
+| --- | --- |
+| Actual converter output | `missing_source_text` |
+| Only undo underscore escaping | `table_requires_review` |
+| Only replace the empty header with the original header and separator | `missing_source_text` |
+| Apply both explanatory changes | `source_text_and_table_match` |
+
+The variants are diagnostic explanations, not actual converter output, approved
+corrections, or grounds to relax the checker. Its tool-execution, network-isolation
+and real-data-readiness fields remain `not_verified`; it only checks supplied bytes.
+
+Before using such an extraction as evidence, retain the original and record
+document/section and table row/column locators. Preserve page locators only when
+independently available and verified; this run supplied no reliable page mapping.
+Manually check header relationships, numbers, units and citations against the
+source, and record any corrections separately. This fixture did not test Chinese
+units, PDF, scans, complex layouts, other platforms or host rendering.
 
 ## Sources
 
