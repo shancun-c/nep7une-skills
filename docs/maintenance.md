@@ -35,7 +35,13 @@ backups are not a substitute for a vault backup.
   added to the ownership manifest. Existing installed cache files, like other
   obsolete or unrelated files, are retained.
 - Obsolete package files are retained, not pruned. Use a new dedicated directory
-  if an upgrade requires removal of obsolete files.
+  if an upgrade requires removal of obsolete files. Retention does not transfer
+  ownership to the user: the manifest keeps the previous package hash. If a later
+  package reintroduces that path with exactly the installed bytes, installation
+  records those bytes as the new package baseline; subsequent upgrades can update
+  it. To retain your content independently, save a separate copy outside this
+  managed skill directory, in a user-managed location not used as an installer
+  target. Do not edit the manifest or delete the installation to detach a file.
 - Symlink paths/trees are refused. Use an explicitly selected real directory;
   do not change system permissions to get around a refusal.
 - Content-changing updates stage a complete copy and preserve the old installation in a

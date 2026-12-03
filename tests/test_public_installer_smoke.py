@@ -1,4 +1,5 @@
 """End-to-end smoke tests for the public Bash installer entrypoints."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -96,3 +97,57 @@ class PublicInstallerSmoke(unittest.TestCase):
                     self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                     self.assertIn('install-lock', result.stderr)
                     self.assertNotIn('Traceback', result.stderr)
+
+    def test_equal_reintroduced_file_becomes_current_package_baseline(self):
+        # One public wrapper represents the shared Python ownership policy.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo = root / 'source'
+            shutil.copytree(REPO / 'installers', repo / 'installers')
+            shutil.copy2(REPO / 'registry.yaml', repo / 'registry.yaml')
+            source = repo / 'skills' / SKILL
+            source.mkdir(parents=True)
+            (source / 'SKILL.md').write_bytes(b'synthetic package')
+            relative = 'retired.txt'
+            package_file = source / relative
+            package_file.write_bytes(b'v1')
+            skills_root = root / 'skills'
+            target = skills_root / COLLECTION / SKILL
+            env = {'PATH': os.environ.get('PATH', os.defpath),
+                   'HOME': str(root / 'home'), 'CODEX_HOME': str(root / 'codex')}
+            command = [BASH, str(repo / 'installers/install-codex.sh'),
+                       '--skills-dir', str(skills_root), '--skill', SKILL, '--skip-deps']
+
+            def install():
+                result = run_test_process(command, cwd=root, env=env, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            def marker():
+                return json.loads((target / '.nep7une-install.json').read_bytes())
+
+            install()
+            old_hash = marker()['files'][relative]
+            installed = target / relative
+            installed.write_bytes(b'user content')
+            package_file.unlink()
+            (source / 'SKILL.md').write_bytes(b'synthetic v2')
+            install()
+            self.assertEqual(installed.read_bytes(), b'user content')
+            self.assertEqual(marker()['files'][relative], old_hash)
+
+            package_file.write_bytes(b'user content')
+            before = {str(p.relative_to(target)): p.read_bytes()
+                      for p in target.rglob('*') if p.is_file()}
+            preview = run_test_process(command + ['--dry-run'], cwd=root, env=env, text=True)
+            self.assertEqual(preview.returncode, 0, preview.stderr)
+            self.assertEqual(before, {str(p.relative_to(target)): p.read_bytes()
+                                      for p in target.rglob('*') if p.is_file()})
+            install()
+            self.assertEqual(installed.read_bytes(), b'user content')
+            self.assertEqual(marker()['files'][relative],
+                             hashlib.sha256(b'user content').hexdigest())
+
+            package_file.write_bytes(b'v4')
+            install()
+            self.assertEqual(installed.read_bytes(), b'v4')
+            self.assertEqual(marker()['files'][relative], hashlib.sha256(b'v4').hexdigest())
