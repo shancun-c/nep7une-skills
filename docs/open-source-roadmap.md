@@ -60,6 +60,19 @@ comparison against original pages, malformed/oversize inputs, network-denial
 tests, and independent Linux/Windows results. None of those integration results
 is implied by this documentation-only first phase.
 
+**Progress (2026-12-03):** the workflow reference now records a
+[single synthetic DOCX observation](../skills/obsidian-wiki-skill/references/local-document-ingest.md#single-synthetic-docx-observation-2026-12-02)
+with MarkItDown 0.1.9 on Linux, input/output hashes and process-local network
+restrictions. Text and numeric values remained present. The unchanged strict
+checker returned `missing_source_text` for the actual output because of escaped
+underscores in a source marker. An in-memory diagnostic variant that only undid
+that escaping returned `table_requires_review` because of an extra empty table
+header; this variant was not actual converter output. Neither result establishes
+acceptance or real-data readiness.
+The observation supplied no reliable page mapping. PDF/multipage extraction,
+verified source locators, malformed/oversize cases and independent Windows results
+remain pending; the opt-in adapter is still unimplemented.
+
 Sources: [README/security](https://github.com/microsoft/markitdown/blob/ed178952a6672abdfd35b5f9e76a80b6cefc086e/README.md),
 [dependencies](https://github.com/microsoft/markitdown/blob/ed178952a6672abdfd35b5f9e76a80b6cefc086e/packages/markitdown/pyproject.toml),
 [license](https://github.com/microsoft/markitdown/blob/ed178952a6672abdfd35b5f9e76a80b6cefc086e/LICENSE).
@@ -185,9 +198,9 @@ Sources: [project and license split](https://github.com/agentskills/agentskills/
    upstream research, and structural documentation regressions. No upstream code
    or documentation is copied, no runtime dependency is added, and no program is
    installed. These tests verify packaging/documentation contracts only.
-2. **Next isolated experiment:** actual pinned MarkItDown on a synthetic local
-   PDF/Office corpus; actual Gitleaks on disposable canaries. Validate privacy
-   and failure behavior before producing executable wrappers.
+2. **Next isolated experiment:** extend the single DOCX observation above to a
+   synthetic local PDF/Office corpus; test actual Gitleaks on disposable canaries.
+   Validate privacy and failure behavior before producing executable wrappers.
 3. **Then:** consider lychee and scoped Trivy based on demonstrated user need.
    Consider Docling only after documenting an extraction-quality gap.
 
