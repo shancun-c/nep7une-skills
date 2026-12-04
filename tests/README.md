@@ -57,3 +57,31 @@ The installer refuses all reparse points, including legitimate cloud placeholder
 rather than guessing their semantics. Use ordinary local directories. This does
 not exclude concurrent non-cooperating filesystem writers; stop runtimes and sync
 and use a trusted workspace. No real vault or machine settings are touched.
+
+## Reusable checkout validation
+
+From any working directory, use an absolute path to the standard-library runner:
+
+```sh
+python3 /path/to/checkout/tools/validate_checkout.py --profile posix
+```
+
+On native Windows, use the installed native Python interpreter:
+
+```powershell
+py -3 C:\path\to\checkout\tools\validate_checkout.py --profile windows
+```
+
+The runner prints the platform, Python version, source commit, working-tree
+changes and test/skip counts. Review the source and use a disposable checkout.
+The POSIX profile requires existing Git, Bash and python3, checks all four shell
+files, and runs the full existing suite. Skips remain visible and are not passes.
+The Windows profile requires Git and runs only the reparse and native Python
+installation smoke slices; any skip fails this acceptance profile. It does not
+run Bash, the full Windows suite, or certify Windows Bash path interoperability.
+A mismatched profile fails before tests run; WSL is not native Windows evidence.
+
+The same commands can be used as local or CI steps with preinstalled tools.
+This adds no Actions workflow, dependencies, credentials, deployment or publishing.
+Hosted CI cost/availability and permissions still need review before enabling it.
+A passing run does not verify real runtime discovery, companions or vaults.

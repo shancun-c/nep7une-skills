@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Run existing offline checks; never install dependencies or configure CI."""
+import argparse
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile', choices=('posix', 'windows'), required=True)
+    args = parser.parse_args()
+    if (args.profile == 'windows') != (os.name == 'nt'):
+        parser.error('profile must match the native operating system')
+    os.chdir(ROOT)
+    sys.dont_write_bytecode = True
+    os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
+    print(platform.platform(), sys.version, flush=True)
+    try:
+        if not shutil.which('git'):
+            raise RuntimeError('Git is required to identify the checkout')
+        subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, timeout=10)
+        subprocess.run(['git', 'status', '--short'], check=True, timeout=10)
+        if args.profile == 'posix':
+            bash = shutil.which('bash')
+            if not bash or not shutil.which('python3'):
+                raise RuntimeError('POSIX checks require Bash and python3 on PATH')
+            for name in ('install-codex.sh', 'install-hermes.sh',
+                         'install-openclaw.sh', 'lib.sh'):
+                subprocess.run([bash, '-n', str(ROOT / 'installers' / name)],
+                               check=True, timeout=10)
+        patterns = ('test_*.py',) if args.profile == 'posix' else (
+            'test_install_reparse.py', 'test_python_install_smoke.py')
+        suite = unittest.TestSuite()
+        for pattern in patterns:
+            discovered = unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern)
+            if not discovered.countTestCases():
+                raise RuntimeError('No tests collected for ' + pattern)
+            suite.addTests(discovered)
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        passed = result.testsRun - len(result.failures) - len(result.errors) - len(result.skipped)
+        print('Profile {}: collected={}, passed={}, skipped={}'.format(
+            args.profile, result.testsRun, passed, len(result.skipped)), flush=True)
+        if not result.testsRun or not result.wasSuccessful():
+            return 1
+        if args.profile == 'windows' and result.skipped:
+            print('Windows acceptance requires both native slices without skips.', file=sys.stderr)
+            return 1
+        return 0
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        print('Validation failed: ' + str(exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
