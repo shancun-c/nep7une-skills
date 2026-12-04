@@ -1,0 +1,33 @@
+name: Offline checkout validation
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux offline suite and Bash syntax
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate existing POSIX profile
+        shell: bash
+        run: python3 tools/validate_checkout.py --profile posix
+
+  windows:
+    name: Windows native Python slices
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only reparse and Python install smoke tests; no Windows Bash claim.
+      - name: Validate existing Windows profile
+        shell: pwsh
+        run: python tools/validate_checkout.py --profile windows
