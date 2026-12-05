@@ -81,7 +81,10 @@ installation smoke slices; any skip fails this acceptance profile. It does not
 run Bash, the full Windows suite, or certify Windows Bash path interoperability.
 A mismatched profile fails before tests run; WSL is not native Windows evidence.
 
-The same commands can be used as local or CI steps with preinstalled tools.
-This adds no Actions workflow, dependencies, credentials, deployment or publishing.
-Hosted CI cost/availability and permissions still need review before enabling it.
-A passing run does not verify real runtime discovery, companions or vaults.
+The [pull-request workflow](../.github/workflows/validate.yml) runs these same
+profiles with preinstalled tools: POSIX on Ubuntu 24.04 and macOS 15, and the
+native Python slices on Windows Server 2022. See the
+[passing run for PR #44](https://github.com/shancun-c/nep7une-skills/actions/runs/47492853344)
+for an example. The workflow does not run the Windows Bash installers or prove
+real host discovery, activation, or companion and vault compatibility. See the
+[acceptance guide](../docs/support-and-acceptance.md) for evidence and limits.

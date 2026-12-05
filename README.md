@@ -59,9 +59,11 @@ or grant permission to change a vault or server.
    existing installation. Stop the host runtime, editor, and sync client first.
 
 The installers default to `obsidian-wiki-skill`; use `--skill` explicitly when
-selecting a different skill. They require Bash and Python 3. Native Windows and
-macOS execution and real runtime discovery remain unverified; Linux packaging
-tests are not proof of support for those environments.
+selecting a different skill. They require Bash and Python 3. Pull requests run
+the offline suite and Bash syntax checks on Linux and macOS. The Windows job
+runs only native Python reparse-point and installer smoke tests. These checks do
+not verify the public Bash installers on native Windows, skill discovery or
+activation in real host runtimes, or workflows with live companions or vaults.
 
 ## Validate a checkout
 
