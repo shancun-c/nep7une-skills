@@ -31,3 +31,18 @@ jobs:
       - name: Validate existing Windows profile
         shell: pwsh
         run: python tools/validate_checkout.py --profile windows
+
+  macos:
+    name: macOS offline suite and Bash syntax
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report preinstalled tools and validate POSIX profile
+        shell: bash
+        run: |
+          bash --version
+          git --version
+          python3 tools/validate_checkout.py --profile posix
