@@ -45,4 +45,8 @@ jobs:
         run: |
           bash --version
           git --version
+          # Use the physical runner temp path so macOS's /var alias is not
+          # mistaken for a symlink intentionally introduced by a test fixture.
+          TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          export TMPDIR
           python3 tools/validate_checkout.py --profile posix
