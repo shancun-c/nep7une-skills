@@ -1,5 +1,6 @@
 """Dependency presence contracts, not external companion behavior certification."""
 from pathlib import Path
+import os
 import re
 import subprocess
 from process_helper import run as run_test_process
@@ -74,15 +75,23 @@ class DependencyContracts(unittest.TestCase):
                 for dep in ('json-canvas', 'obsidian', 'obsidian-markdown'):
                     folder = root / dep; folder.mkdir(parents=True)
                     (folder / 'SKILL.md').write_text('---\nname: ' + dep + '\n---\n')
+                env = dict(os.environ, HOME=str(Path(tmp) / 'home'),
+                           CODEX_HOME=str(Path(tmp) / 'codex'), HERMES_HOME=str(Path(tmp) / 'hermes'))
                 cmd = ['bash', str(ROOT / f'installers/install-{runtime}.sh'),
                     '--skills-dir', str(root), '--skill', 'knowledge-canvas-sync']
-                r = run_test_process(cmd, capture_output=True, text=True)
-                self.assertNotEqual(r.returncode, 0)
+                r = run_test_process(cmd, capture_output=True, text=True, env=env)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn('No skill files were installed or updated.', r.stderr)
+                self.assertIn('rerun the same command with --dry-run', r.stderr)
+                self.assertNotIn('rerun with --skip-deps', r.stderr)
                 self.assertIn('required missing: obsidian-canvas-creator', r.stderr)
                 self.assertFalse((root / 'nep7une-skills').exists())
                 creator = root / 'obsidian-canvas-creator'; creator.mkdir()
                 (creator / 'SKILL.md').write_text('---\nname: obsidian-canvas-creator\n---\n')
-                r = run_test_process(cmd, capture_output=True, text=True)
+                preview = run_test_process(cmd + ['--dry-run'], capture_output=True, text=True, env=env)
+                self.assertEqual(preview.returncode, 0, preview.stderr)
+                self.assertFalse((root / 'nep7une-skills').exists())
+                r = run_test_process(cmd, capture_output=True, text=True, env=env)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertIn('optional missing:', r.stderr)
                 self.assertTrue((root / 'nep7une-skills/knowledge-canvas-sync/SKILL.md').is_file())

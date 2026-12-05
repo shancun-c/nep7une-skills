@@ -156,7 +156,8 @@ check_skill_dependencies() {
   done
 
   if [[ "$missing_required" -ne 0 ]]; then
-    echo "Missing required skill dependencies. Install them first or rerun with --skip-deps." >&2
+    echo "Missing required skill dependencies. No skill files were installed or updated." >&2
+    printf 'Install the required companions listed above into "%s", then rerun the same command with --dry-run before installing.\n' "$skills_root" >&2
     return 1
   fi
 }
