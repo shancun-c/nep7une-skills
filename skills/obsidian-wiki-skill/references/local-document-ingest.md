@@ -139,9 +139,10 @@ marker `ALPHA-CITATION-314`. The rows retained 2025 / 12.50 / USD million and
 
 - `SOURCE_TEXT_IS_DATA_2718` was emitted with backslash-escaped underscores.
   Its literal Markdown bytes changed; that alone does not demonstrate lost text.
-- The table gained an empty header row and separator before the original
-  Year / Revenue / Unit row. Values remained present, but the original header
-  became an ordinary body row, so header semantics require review.
+- The table gained an empty header row and separator before the
+  Year / Revenue / Unit row. Values remained present, but the expected labels
+  appeared as a body row. The original DOCX fixture did not mark that row as a
+  Word table header; this does not show loss of an explicitly declared header.
 
 The existing strict `check_markdown(bytes)` reported `not_verified` with
 `missing_source_text`. Read-only, in-memory variants isolated the reasons:
@@ -156,6 +157,17 @@ The existing strict `check_markdown(bytes)` reported `not_verified` with
 The variants are diagnostic explanations, not actual converter output, approved
 corrections, or grounds to relax the checker. Its tool-execution, network-isolation
 and real-data-readiness fields remain `not_verified`; it only checks supplied bytes.
+
+A separate synthetic control on 2026-12-07 added only
+`<w:trPr><w:tblHeader w:val="1"/></w:trPr>` to the first Word table row and
+ran the same pinned converter on Linux. The intermediate HTML contained
+`<thead>` and three `<th>` cells. The Markdown used Year / Revenue / Unit as
+its header, without the empty row. The unchanged checker still reported
+`missing_source_text` because the fixed marker was escaped. The DOCX SHA-256
+was `588422d096bcd904d8eec9b8f3216f2149911eea71d6f887c372f88770a9a3df`;
+the Markdown SHA-256 was
+`3b9629714940b642265fb360bdeb0fdfe13e54aab241963e4167e7af4501d5d3`.
+These are separate from the original fixture and do not establish acceptance.
 
 Before using such an extraction as evidence, retain the original and record
 document/section and table row/column locators. Preserve page locators only when
