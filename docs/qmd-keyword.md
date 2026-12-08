@@ -276,3 +276,66 @@ or changes during reading are reported in `unavailable`, without returning that
 source's content. The supplied root is resolved before use, as before; its resolved
 target defines the authorized scope. This is a per-file check, not an atomic
 corpus snapshot or a guarantee of isolation from malicious concurrent writers.
+
+## Offline exercise: interpreting no hits
+
+An empty hit list is not proof that a vault contains no relevant knowledge.
+This exercise uses the public literal `search()` API, not QMD. Run from the
+checkout root with Python 3; it creates and removes only temporary fictional
+notes, starts no converter/indexer, and requires no companions or models.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from tools.qmd_keyword import search
+
+with TemporaryDirectory(prefix="literal-no-hits-") as directory:
+    root = Path(directory)
+    (root / "plan.md").write_text("# Fictional plan\n雨水回收\n", encoding="utf-8")
+    (root / "other.md").write_text("# Fictional note\n天文观测\n", encoding="utf-8")
+
+    def inspect(label, files, expected_files, expected_unavailable):
+        result = search("雨水回收", root=root, files=files)
+        found = [hit["file"] for hit in result["hits"]]
+        assert result["mode"] == "literal" and result["reason"] == "qmd-disabled"
+        assert found == expected_files and result["unavailable"] == expected_unavailable
+        print(label, found, result["unavailable"])
+
+    inspect("narrow scope", ["other.md"], [], [])
+    inspect("unreadable scope", ["missing.md"], [], ["missing.md"])
+    inspect("confirmed fixture scope", ["other.md", "plan.md"], ["plan.md"], [])
+    (root / "plan.md").write_text("# Fictional revised plan\n天文观测\n", encoding="utf-8")
+    inspect("after source edit", ["other.md", "plan.md"], [], [])
+PY
+```
+
+Expected terminal output (file labels refer only to this disposable exercise):
+
+```text
+narrow scope [] []
+unreadable scope [] ['missing.md']
+confirmed fixture scope ['plan.md'] []
+after source edit [] []
+```
+
+Decisions:
+
+- `narrow scope`: the allowlist omitted the matching note. Confirm the intended
+  file scope with the user; do not silently scan more directories.
+- `unreadable scope`: an unavailable file makes the search incomplete. Resolve
+  the reported source problem before treating absence of hits as evidence.
+- `confirmed fixture scope`: the relative source is identified; read it before
+  citing it. A title or an index result alone is not source verification.
+- `after source edit`: the next call reads current bytes. The exact phrase is
+  absent from these two readable files at this run, not necessarily from other
+  files or from differently worded relevant content. This is not index freshness.
+
+For a separate **simulated** index report of `hits=[]`, `scope=unknown`, and
+`last_update=unknown`, the decision is **inconclusive**. Those labels are teaching
+notation, not QMD output fields or a command to run. Independently establish the
+intended collection/file scope and its source revision before trusting an indexed
+negative. This repository's public adapter cannot establish those index facts:
+QMD execution remains disabled even with `enabled=True`. Do not enable internal
+experiment functions or invent an update command to turn this exercise into a
+real-vault workflow. No result here certifies QMD recall, refresh, or host behavior.
