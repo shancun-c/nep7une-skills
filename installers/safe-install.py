@@ -175,7 +175,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
                 raise ValueError(f'Parent is not a directory: {parent}')
         writes.append(rel)
         files[rel] = value[0]
-        print(f'{"KEEP" if before.get(rel) == value else "COPY"}: {rel}')
+        print(f'{"KEEP" if before.get(rel, [None])[0] == value[0] else "COPY"}: {rel}')
     print('Deletion policy: none. Unrelated and obsolete files are retained.')
     up_to_date = bool(before) and files == old and all(
         before.get(rel, [None])[0] == package[rel][0] for rel in writes)
