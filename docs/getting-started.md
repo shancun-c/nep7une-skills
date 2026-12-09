@@ -12,7 +12,12 @@ The destination must be a dedicated skill directory.
 - The required companion skills below, installed from sources you trust.
   This repository does not download, pin, or certify them.
 - Stop the host runtime, editor, and sync client before a real install/update.
-  Use a disposable directory first. Native Windows/macOS behavior is unverified.
+  Use a disposable directory first. GitHub-hosted Linux and macOS runners run
+  Bash syntax checks and the full offline suite; Windows runs only native Python
+  reparse-point and installation smoke tests. See the
+  [validation profiles](../tests/README.md#reusable-checkout-validation).
+  These checks do not verify your local machine, real host skill discovery or
+  activation, companion/vault integration, or Windows Bash interoperability.
   Do not treat Git Bash or WSL as equivalent to a native Windows test.
 
 ```bash
