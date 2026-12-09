@@ -133,10 +133,20 @@ class InstallSafety(unittest.TestCase):
     @unittest.skipIf(os.name == 'nt', 'POSIX permission bits are not supported on Windows')
     def test_permission_only_edit_remains_noop(self):
         self.install()
-        (self.target / 'SKILL.md').chmod(0o600)
-        with patch.object(mod.os, 'rename', side_effect=AssertionError('unexpected swap')):
-            self.install()
-        self.assertEqual((self.target / 'SKILL.md').stat().st_mode & 0o777, 0o600)
+        installed = self.target / 'SKILL.md'
+        mode = (installed.stat().st_mode & 0o777) ^ 0o100
+        installed.chmod(mode)
+        before = mod.snapshot(self.target)
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), patch.object(
+                        mod.os, 'rename', side_effect=AssertionError('unexpected swap')):
+                    self.install(dry_run=dry_run)
+                self.assertIn('KEEP: SKILL.md', output.getvalue().splitlines())
+                self.assertNotIn('COPY: SKILL.md', output.getvalue().splitlines())
+                self.assertEqual(before, mod.snapshot(self.target))
+        self.assertEqual(installed.stat().st_mode & 0o777, mode)
         self.assertFalse((self.root.parent / '.nep7une-skill-backups').exists())
 
     def test_missing_managed_file_is_restored(self):
