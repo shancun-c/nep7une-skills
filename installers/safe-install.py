@@ -242,6 +242,12 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
 
 
 def main():
+    # A redirected legacy-encoded console may not represent a valid path.
+    # Preserve its encoding, but never let path formatting turn a completed
+    # installation into a refusal or obscure the original refusal reason.
+    for stream in (sys.stdout, sys.stderr):
+        if getattr(stream, 'errors', None) == 'strict':
+            stream.reconfigure(errors='backslashreplace')
     p = argparse.ArgumentParser(description=__doc__)
     for arg in ('repo', 'source', 'target', 'root', 'skill', 'collection'):
         p.add_argument('--' + arg, required=True)
