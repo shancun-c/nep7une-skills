@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import sqlite3
 from contextlib import closing
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).parents[1]/'tools'))
@@ -29,6 +30,80 @@ class IndexEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             r=Path(tmp);(r/'data').write_bytes(b'original');stamp=m.identity(r/'data')
             (r/'data').write_bytes(b'changed');self.assertNotEqual(stamp,m.identity(r/'data'))
+    def test_successful_index_command_cannot_hide_coverage_mismatch(self):
+        fixtures = {'top.md': 'CM2705 示例', 'nested/other.md': 'CM2706 示例'}
+        scenarios = (
+            ('complete', [('synthetic', name, body) for name, body in fixtures.items()], None),
+            ('omitted', [('synthetic', 'top.md', fixtures['top.md'])],
+             'missing=1, unexpected=0, changed=0, duplicate=0'),
+            ('wrong-path', [('synthetic', 'top.md', fixtures['top.md']),
+                            ('synthetic', 'wrong.md', fixtures['nested/other.md'])],
+             'missing=1, unexpected=1, changed=0, duplicate=0'),
+            ('wrong-collection', [('synthetic', 'top.md', fixtures['top.md']),
+                                  ('other', 'nested/other.md', fixtures['nested/other.md'])],
+             'missing=1, unexpected=1, changed=0, duplicate=0'),
+            ('changed-body', [('synthetic', 'top.md', 'not the authorized text'),
+                              ('synthetic', 'nested/other.md', fixtures['nested/other.md'])],
+             'missing=0, unexpected=0, changed=1, duplicate=0'),
+            ('duplicate', [('synthetic', name, body) for name, body in fixtures.items()] +
+                          [('synthetic', 'top.md', fixtures['top.md'])],
+             'missing=0, unexpected=0, changed=0, duplicate=1'),
+        )
+        for label, documents, diagnostic in scenarios:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                workspace = Path(tmp)
+                root, state = workspace / 'notes', workspace / 'state'
+                root.mkdir()
+                state.mkdir()
+                command = workspace / 'qmd-fixture'
+                command.write_bytes(b'not executable; subprocess is mocked')
+                for name, body in fixtures.items():
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(body, encoding='utf-8')
+                (root / 'excluded.md').write_text('outside the explicit scope', encoding='utf-8')
+
+                def simulated_qmd(argv, *, env, cwd, timeout=None):
+                    if argv[1:] == ['--version']:
+                        return SimpleNamespace(stdout='qmd 2.8.3 (facd35e)')
+                    self.assertEqual(argv[1:3], ['collection', 'add'])
+                    self.assertEqual(argv[-2:], ['--name', 'synthetic'])
+                    stage = Path(argv[3])
+                    self.assertEqual(sorted(p.relative_to(stage).as_posix()
+                                            for p in stage.rglob('*.md')), sorted(fixtures))
+                    (Path(env['QMD_CONFIG_DIR']) / 'index.yml').write_text(
+                        'synthetic fixture', encoding='utf-8')
+                    with closing(sqlite3.connect(env['INDEX_PATH'])) as db, db:
+                        db.executescript("""
+                            CREATE TABLE store_collections(name, path, pattern, update_command);
+                            CREATE TABLE documents(collection, path, hash, active);
+                            CREATE TABLE content(hash PRIMARY KEY, doc);
+                            CREATE TABLE documents_fts(filepath);
+                        """)
+                        db.execute('INSERT INTO store_collections VALUES (?, ?, ?, NULL)',
+                                   ('synthetic', str(stage), '**/*.md'))
+                        for col, name, body in documents:
+                            digest = m._hash(body)
+                            db.execute('INSERT OR IGNORE INTO content VALUES (?, ?)', (digest, body))
+                            db.execute('INSERT INTO documents VALUES (?, ?, ?, 1)',
+                                       (col, name, digest))
+                            db.execute('INSERT INTO documents_fts VALUES (?)', (col + '/' + name,))
+                    return SimpleNamespace(stdout='')
+
+                args = dict(root=root, files=list(fixtures), collection='synthetic',
+                            command=command, state_dir=state, synthetic_data_confirmed=True)
+                with patch.object(m, '_bounded_run', side_effect=simulated_qmd):
+                    if diagnostic is None:
+                        manifest = m.build_synthetic(**args)
+                        self.assertEqual(set(json.loads(manifest.read_text(encoding='utf-8'))
+                                             ['sources']), set(fixtures))
+                    else:
+                        with self.assertRaisesRegex(ValueError, diagnostic) as error:
+                            m.build_synthetic(**args)
+                        self.assertNotIn('top.md', str(error.exception))
+                        self.assertNotIn('not the authorized text', str(error.exception))
+                        self.assertEqual(list(state.rglob('manifest.json')), [])
+
     def test_snapshot_connection_closed_on_success_and_error(self):
         class Tracked(sqlite3.Connection):
             was_closed=False

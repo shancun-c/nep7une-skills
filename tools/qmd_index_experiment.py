@@ -154,7 +154,16 @@ def build_synthetic(*, root, files, collection, command, state_dir,
         rows=db.execute('SELECT d.collection,d.path,c.doc FROM documents d JOIN content c ON d.hash=c.hash WHERE d.active=1').fetchall()
         observed={name:doc for col,name,doc in rows if col==collection}
         if len(rows)!=len(before) or observed!=before:
-            raise ValueError('actual indexed content differs from authorized snapshot')
+            scoped_rows = [(name, doc) for col, name, doc in rows if col == collection]
+            missing = len(before.keys() - observed.keys())
+            unexpected = sum(col != collection or name not in before for col, name, _ in rows)
+            changed = len({name for name, doc in scoped_rows
+                           if name in before and before[name] != doc})
+            duplicate = len(scoped_rows) - len(observed)
+            # Counts distinguish incomplete coverage from drift without logging paths or text.
+            raise ValueError('actual indexed content differs from authorized snapshot '
+                             f'(missing={missing}, unexpected={unexpected}, '
+                             f'changed={changed}, duplicate={duplicate})')
         all_content={r[0] for r in db.execute('SELECT doc FROM content')}
         if all_content!=set(before.values()):
             raise ValueError('unexpected stored content')
