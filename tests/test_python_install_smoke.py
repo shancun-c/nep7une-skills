@@ -1,5 +1,6 @@
 """Native Python helper smoke tests; not shell/runtime integration certification."""
 import json
+import os
 from pathlib import Path
 import subprocess
 from process_helper import run as run_test_process
@@ -33,6 +34,45 @@ class NativePythonInstallation(unittest.TestCase):
                                 REPO / 'skills' / skill)).read_bytes())
                     marker = json.loads((target / '.nep7une-install.json').read_text(encoding='utf-8'))
                     self.assertEqual(marker['skill'], skill)
+
+    def test_install_status_survives_legacy_output_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = 'skills-\u6280\u80fd-\U0001f680'
+            root = Path(tmp) / folder
+            skill = 'knowledge-canvas-sync'
+            target = root / 'nep7une-skills' / skill
+            command = [sys.executable, str(REPO / 'installers/safe-install.py'),
+                       '--repo', str(REPO), '--source', str(REPO / 'skills' / skill),
+                       '--target', str(target), '--root', str(root),
+                       '--skill', skill, '--collection', 'nep7une-skills']
+            env = dict(os.environ, PYTHONIOENCODING='cp1252:strict')
+            def run(extra=(), child_env=env):
+                # This direct offline helper does not spawn any descendants.
+                return subprocess.run(command + list(extra), env=child_env,
+                                      capture_output=True, timeout=30, check=False)
+            installed = run()
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            self.assertIn(b'Installed: ', installed.stdout)
+            self.assertIn(b'skills-\\u6280\\u80fd-\\U0001f680', installed.stdout)
+            marker = target / '.nep7une-install.json'
+            original = marker.read_bytes()
+            repeated = run()
+            self.assertEqual(repeated.returncode, 0, repeated.stderr)
+            self.assertIn(b'Already up to date: ', repeated.stdout)
+            self.assertEqual(marker.read_bytes(), original)
+            self.assertFalse(target.with_name('.' + target.name + '.install-lock').exists())
+
+            utf8 = run(child_env=dict(env, PYTHONIOENCODING='utf-8:strict'))
+            self.assertEqual(utf8.returncode, 0, utf8.stderr)
+            self.assertIn(folder.encode('utf-8'), utf8.stdout)
+            lock = target.with_name('.' + target.name + '.install-lock')
+            lock.mkdir()
+            refused = run(('--dry-run',))
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(b'Installation refused: Installation lock already exists:', refused.stderr)
+            self.assertIn(b'skills-\\u6280\\u80fd-\\U0001f680', refused.stderr)
+            self.assertTrue(lock.is_dir())
+            self.assertEqual(marker.read_bytes(), original)
 
     def test_installed_canvas_cli_on_synthetic_file(self):
         with tempfile.TemporaryDirectory() as tmp:
