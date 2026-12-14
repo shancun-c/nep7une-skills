@@ -36,7 +36,7 @@ QMD-budget change (#17) is part of the base.
 | --- | --- |
 | Debian 13 x86_64, CPython 3.12.14 | 211 collected: 210 passed, 1 native Windows junction test skipped |
 | Bash 5.2.37, installer shell syntax | All four `installers/*.sh` files passed syntax checks |
-| Three shell entrypoints 脳 three skills | Nine `--skip-deps --dry-run` previews passed; temporary parent remained empty after each |
+| Three shell entrypoints × three skills | Nine `--skip-deps --dry-run` previews passed; temporary parent remained empty after each |
 | Git 2.52.0 | Available for the suite's disposable local Git tests |
 | Native Windows / macOS | Not run for this candidate |
 | Hosted CI / runtime discovery / external companions | Not verified by this local run |
