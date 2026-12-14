@@ -46,6 +46,11 @@ private generation, runs pinned official QMD 2.8.3 collection add, and verifies
 collection scope, stored content and source snapshots. It binds original/staged
 root, collection, QMD version/executable, config, source hashes and index identity
 and random generation. Manifest writes are fsynced then atomically renamed.
+A successful QMD command is not enough: if the indexed rows do not match the
+explicit snapshot, the builder refuses to write a manifest and reports counts
+for missing paths, unexpected rows, changed paths, and duplicate rows within
+the requested collection. These counts do not reveal paths or document text.
+This checks the staged snapshot, not native cloud-sync folder coverage.
 
 `qmd_generation.py` additionally binds Node and every file/safe link in the supplied
 runtime tree. It verifies FTS filepath/title/body normalization against the
