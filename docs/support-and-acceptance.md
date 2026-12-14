@@ -36,7 +36,7 @@ QMD-budget change (#17) is part of the base.
 | --- | --- |
 | Debian 13 x86_64, CPython 3.12.14 | 211 collected: 210 passed, 1 native Windows junction test skipped |
 | Bash 5.2.37, installer shell syntax | All four `installers/*.sh` files passed syntax checks |
-| Three shell entrypoints × three skills | Nine `--skip-deps --dry-run` previews passed; temporary parent remained empty after each |
+| Three shell entrypoints 脳 three skills | Nine `--skip-deps --dry-run` previews passed; temporary parent remained empty after each |
 | Git 2.52.0 | Available for the suite's disposable local Git tests |
 | Native Windows / macOS | Not run for this candidate |
 | Hosted CI / runtime discovery / external companions | Not verified by this local run |
@@ -148,6 +148,12 @@ claim about another revision.
       companion/runtime integration being claimed, with explicit authorization.
 - [ ] Validate the actual archive bytes if distributing an archive. Checkout
       tests alone do not validate packaging, executable modes, or archive layout.
+      For the GitHub source ZIP, run
+      `python tools/verify_release_zip.py --commit FULL_COMMIT_SHA path/to/source.zip`
+      in a trusted checkout containing that commit. Record the printed file
+      count and ZIP SHA-256. This checks exact tracked file bytes, layout, and
+      executable metadata without extracting or installing the ZIP; it is not
+      a signature check, installer test, or release approval.
 - [ ] Review the [maintenance and recovery guide](maintenance.md). Preserve
       valid local state; do not describe recoverable updates as atomic rollback.
 - [ ] Leave untested platforms/features explicitly unverified. Obtain native
