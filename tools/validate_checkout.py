@@ -12,6 +12,18 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class CheckoutTestResult(unittest.TextTestResult):
+    """Count actual successful test methods, not diagnostic entries."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.passed = 0
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed += 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=('posix', 'windows'), required=True)
@@ -43,10 +55,9 @@ def main():
             if not discovered.countTestCases():
                 raise RuntimeError('No tests collected for ' + pattern)
             suite.addTests(discovered)
-        result = unittest.TextTestRunner(verbosity=2).run(suite)
-        passed = result.testsRun - len(result.failures) - len(result.errors) - len(result.skipped)
+        result = unittest.TextTestRunner(verbosity=2, resultclass=CheckoutTestResult).run(suite)
         print('Profile {}: collected={}, passed={}, skipped={}'.format(
-            args.profile, result.testsRun, passed, len(result.skipped)), flush=True)
+            args.profile, result.testsRun, result.passed, len(result.skipped)), flush=True)
         if not result.testsRun or not result.wasSuccessful():
             return 1
         if args.profile == 'windows' and result.skipped:
