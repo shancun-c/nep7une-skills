@@ -60,6 +60,9 @@ def main():
             args.profile, result.testsRun, result.passed, len(result.skipped)), flush=True)
         if not result.testsRun or not result.wasSuccessful():
             return 1
+        if not result.passed:
+            print('Validation failed: no test methods passed.', file=sys.stderr)
+            return 1
         if args.profile == 'windows' and result.skipped:
             print('Windows acceptance requires both native slices without skips.', file=sys.stderr)
             return 1
