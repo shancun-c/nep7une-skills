@@ -73,7 +73,10 @@ py -3 C:\path\to\checkout\tools\validate_checkout.py --profile windows
 ```
 
 The runner prints the platform, Python version, source commit, working-tree
-changes and test/skip counts. Review the source and use a disposable checkout.
+changes and test/skip counts. `passed` counts successful test methods; failures
+and skips can be recorded for subtests and are not additive to that total.
+Expected failures are not counted as passes. Review the source and use a
+disposable checkout.
 The POSIX profile requires existing Git, Bash and python3, checks all four shell
 files, and runs the full existing suite. Skips remain visible and are not passes.
 The Windows profile requires Git and runs only the reparse and native Python
