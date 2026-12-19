@@ -177,6 +177,32 @@ class DependencyContracts(unittest.TestCase):
                     capture_output=True, text=True)
                 self.assertEqual(result.returncode, 1, result.stderr)
 
+    @unittest.skipIf(os.name == 'nt', 'Windows filenames cannot contain line breaks')
+    @unittest.skipUnless(shutil.which('bash'), 'Bash executable is required for shell integration')
+    def test_dependency_path_with_line_breaks(self):
+        required = 'obsidian-canvas-creator'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scope = root / 'scope\nwith break'
+            alias = scope / 'alias\n'
+            alias.mkdir(parents=True)
+            marker = alias / 'SKILL.md'
+            marker.write_text(f'---\nname: {required}\n---\n', encoding='utf-8')
+            command = ['bash', '-c', '. "$1"; skill_installed "$2" "$3"', '_',
+                       str(ROOT / 'installers/lib.sh'), str(root), required]
+            result = run_test_process(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, '')
+
+            # A folder suffix must not be silently stripped and treated as a match.
+            decoy = scope / (required + '\n')
+            marker.unlink()
+            decoy.mkdir()
+            (decoy / 'SKILL.md').write_text('not frontmatter\n', encoding='utf-8')
+            result = run_test_process(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stderr, '')
+
     @unittest.skipUnless(shutil.which('bash'), 'Bash executable is required for shell integration')
     def test_each_canvas_required_companion_is_enforced(self):
         declared = self.declared()
