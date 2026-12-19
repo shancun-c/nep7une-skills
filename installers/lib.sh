@@ -79,9 +79,10 @@ skill_installed() {
     return 1
   fi
 
-  while IFS= read -r skill_file; do
-    skill_dir="$(dirname "$skill_file")"
-    dir_name="$(basename "$skill_dir")"
+  # Preserve path bytes, including embedded and trailing newlines.
+  while IFS= read -r -d '' skill_file; do
+    skill_dir="${skill_file%/*}"
+    dir_name="${skill_dir##*/}"
 
     if [[ "$dir_name" == "$dependency_name" ]]; then
       return 0
@@ -116,7 +117,7 @@ skill_installed() {
     if [[ "$metadata_name" == "$dependency_name" ]]; then
       return 0
     fi
-  done < <(find "$skills_root" -maxdepth 8 -type f -name SKILL.md 2>/dev/null)
+  done < <(find "$skills_root" -maxdepth 8 -type f -name SKILL.md -print0 2>/dev/null)
 
   return 1
 }
