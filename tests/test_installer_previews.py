@@ -76,6 +76,22 @@ class InstallerTargetPreviews(unittest.TestCase):
                 self.assertIn('Dry run: no files, locks or directories written.', result.stdout)
                 self.assertEqual(list(root.iterdir()), [])
 
+    def test_relative_invocation_with_cdpath(self):
+        for runtime in RUNTIMES:
+            with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                env = dict(os.environ, HOME=str(root / 'home'), CDPATH='.',
+                           CODEX_HOME=str(root / 'codex-home'),
+                           HERMES_HOME=str(root / 'hermes-home'))
+                result = run_test_process(
+                    ['bash', f'installers/install-{runtime}.sh',
+                     '--skills-dir', str(root / 'skills'), '--skip-deps', '--dry-run'],
+                    capture_output=True, text=True, encoding='utf-8', env=env, cwd=ROOT,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('Dry run: no files, locks or directories written.', result.stdout)
+                self.assertEqual(list(root.iterdir()), [])
+
     def preview(self, runtime, skill, args, temporary_parent, target):
         env = dict(os.environ, HOME=str(temporary_parent / 'home'),
                    CODEX_HOME=str(temporary_parent / 'codex-home'),
