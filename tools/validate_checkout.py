@@ -24,6 +24,13 @@ class CheckoutTestResult(unittest.TextTestResult):
         self.passed += 1
 
 
+def require_checkout_root():
+    # Git otherwise walks up and may identify a source archive as its parent repo.
+    prefix = subprocess.check_output(['git', 'rev-parse', '--show-prefix'], timeout=10)
+    if prefix.rstrip(b'\r\n'):
+        raise RuntimeError('Validation must run from the Git checkout root, not a nested directory.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=('posix', 'windows'), required=True)
@@ -37,6 +44,7 @@ def main():
     try:
         if not shutil.which('git'):
             raise RuntimeError('Git is required to identify the checkout')
+        require_checkout_root()
         subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, timeout=10)
         subprocess.run(['git', 'status', '--short'], check=True, timeout=10)
         if args.profile == 'posix':
@@ -48,7 +56,7 @@ def main():
                 subprocess.run([bash, '-n', str(ROOT / 'installers' / name)],
                                check=True, timeout=10)
         patterns = ('test_*.py',) if args.profile == 'posix' else (
-            'test_install_reparse.py', 'test_python_install_smoke.py')
+            'test_install_reparse.py', 'test_python_install_smoke.py', 'test_validate_checkout_root.py')
         suite = unittest.TestSuite()
         for pattern in patterns:
             discovered = unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern)
@@ -64,7 +72,7 @@ def main():
             print('Validation failed: no test methods passed.', file=sys.stderr)
             return 1
         if args.profile == 'windows' and result.skipped:
-            print('Windows acceptance requires both native slices without skips.', file=sys.stderr)
+            print('Windows acceptance requires all selected tests without skips.', file=sys.stderr)
             return 1
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
