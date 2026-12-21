@@ -70,6 +70,7 @@ class CheckoutTestResultTests(unittest.TestCase):
             mock.patch.dict(os.environ),
             mock.patch.object(VALIDATE.os, 'chdir'),
             mock.patch.object(VALIDATE.shutil, 'which', return_value='unused'),
+            mock.patch.object(VALIDATE, 'require_checkout_root'),
             mock.patch.object(VALIDATE.subprocess, 'run'),
             mock.patch.object(
                 unittest.defaultTestLoader, 'discover',
