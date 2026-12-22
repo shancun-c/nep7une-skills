@@ -2,7 +2,9 @@
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -35,3 +37,26 @@ class CheckoutRootTests(unittest.TestCase):
                     validation.require_checkout_root()
                 finally:
                     os.chdir(original_cwd)
+
+    def test_foreign_git_environment_cannot_validate_nested_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / 'parent'
+            child = parent / 'source archive'
+            tools = child / 'tools'
+            tools.mkdir(parents=True)
+            foreign = Path(tmp) / 'foreign'
+            env = validation.checkout_git_env()
+            for directory in (parent, foreign):
+                subprocess.run(['git', 'init', '--quiet', str(directory)],
+                               env=env, check=True, timeout=10)
+            subprocess.run(['git', '-C', str(foreign), '-c', 'user.name=Fixture',
+                            '-c', 'user.email=fixture@example.invalid', 'commit',
+                            '--allow-empty', '-qm', 'fixture'], env=env, check=True, timeout=10)
+            script = tools / 'validate_checkout.py'
+            shutil.copyfile(validation.__file__, script)
+            env.update(GIT_DIR=str(foreign / '.git'), GIT_WORK_TREE=str(child))
+            profile = 'windows' if os.name == 'nt' else 'posix'
+            result = subprocess.run([sys.executable, str(script), '--profile', profile],
+                                    cwd=parent, env=env, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b'Git checkout root', result.stderr)
