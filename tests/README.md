@@ -73,7 +73,8 @@ py -3 C:\path\to\checkout\tools\validate_checkout.py --profile windows
 ```
 
 The runner prints the platform, Python version, source commit, working-tree
-changes and test/skip counts. `passed` counts successful test methods; failures
+changes and test/skip counts. Git identity and status checks ignore inherited
+`GIT_*` variables, so they describe this source checkout. `passed` counts successful test methods; failures
 and skips can be recorded for subtests and are not additive to that total.
 Expected failures are not counted as passes. Both profiles fail if no test
 method passes. Review the source and use a disposable checkout.

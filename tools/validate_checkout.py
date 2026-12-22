@@ -24,9 +24,16 @@ class CheckoutTestResult(unittest.TextTestResult):
         self.passed += 1
 
 
+def checkout_git_env():
+    # Resolve identity from this checkout, not from a caller's Git context.
+    return {key: value for key, value in os.environ.items()
+            if not key.upper().startswith('GIT_')}
+
+
 def require_checkout_root():
     # Git otherwise walks up and may identify a source archive as its parent repo.
-    prefix = subprocess.check_output(['git', 'rev-parse', '--show-prefix'], timeout=10)
+    prefix = subprocess.check_output(['git', 'rev-parse', '--show-prefix'],
+                                     env=checkout_git_env(), timeout=10)
     if prefix.rstrip(b'\r\n'):
         raise RuntimeError('Validation must run from the Git checkout root, not a nested directory.')
 
@@ -45,8 +52,10 @@ def main():
         if not shutil.which('git'):
             raise RuntimeError('Git is required to identify the checkout')
         require_checkout_root()
-        subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, timeout=10)
-        subprocess.run(['git', 'status', '--short'], check=True, timeout=10)
+        subprocess.run(['git', 'rev-parse', 'HEAD'], check=True,
+                       env=checkout_git_env(), timeout=10)
+        subprocess.run(['git', 'status', '--short'], check=True,
+                       env=checkout_git_env(), timeout=10)
         if args.profile == 'posix':
             bash = shutil.which('bash')
             if not bash or not shutil.which('python3'):
