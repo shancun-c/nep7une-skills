@@ -8,7 +8,7 @@ import argparse
 import copy
 import os
 import sys
-from canvas_safety import CanvasError, encode_canvas, parse_canvas, resolve_path, save_canvas, snapshot, validate
+from canvas_safety import CanvasCleanupError, CanvasError, encode_canvas, parse_canvas, resolve_path, save_canvas, snapshot, validate
 
 
 def fix_and_verify(canvas_path, dry_run=False):
@@ -60,6 +60,11 @@ def fix_and_verify(canvas_path, dry_run=False):
             else:
                 result["backup"] = save_canvas(candidate, canvas_path, original, original_stat)
                 result["saved"] = True
+    except CanvasCleanupError as exc:
+        result["saved"] = exc.saved
+        if exc.backup is not None:
+            result["backup"] = exc.backup
+        result["errors"].append(str(exc))
     except (CanvasError, OSError, ValueError) as exc:
         result["errors"].append(str(exc))
     return result

@@ -178,6 +178,44 @@ class CanvasSafetyTests(unittest.TestCase):
         self.assertFalse(list(self.path.parent.glob(".*.repair-*")))
         self.assertFalse(list(self.path.parent.glob("*.repair.lock")))
 
+    def test_temp_cleanup_failure_does_not_hide_replace_error_or_skip_unlock(self):
+        unlink = safety.os.unlink
+        def fail_temp(path, *args, **kwargs):
+            if ".repair-" in Path(path).name:
+                raise OSError("temp delete denied")
+            return unlink(path, *args, **kwargs)
+        with patch.object(safety.os, "replace", side_effect=OSError("replace denied")), \
+                patch.object(safety.os, "unlink", side_effect=fail_temp):
+            result = fixer.fix_and_verify(self.path)
+        self.assertFalse(result["saved"])
+        self.assertIn("replace denied", " ".join(result["errors"]))
+        self.assertIn("temporary file cleanup failed", " ".join(result["errors"]))
+        self.assertEqual(self.path.read_bytes(), self.original)
+        self.assertEqual(Path(result["backup"]).read_bytes(), self.original)
+        self.assertEqual(len(list(self.path.parent.glob(".*.repair-*"))), 1)
+        self.assertFalse(list(self.path.parent.glob("*.repair.lock")))
+
+    def test_lock_cleanup_failure_after_replace_reports_saved_and_backup(self):
+        unlink = safety.os.unlink
+        lock = self.path.with_name(self.path.name + ".repair.lock")
+        def fail_lock(path, *args, **kwargs):
+            if Path(path) == lock:
+                raise OSError("lock delete denied")
+            return unlink(path, *args, **kwargs)
+        with patch.object(safety.os, "unlink", side_effect=fail_lock):
+            result = fixer.fix_and_verify(self.path)
+        self.assertTrue(result["saved"])
+        self.assertIn("repair lock cleanup failed", " ".join(result["errors"]))
+        self.assertEqual(Path(result["backup"]).read_bytes(), self.original)
+        self.assertEqual(json.loads(self.path.read_bytes())["nodes"][0]["color"], "4")
+        self.assertTrue(lock.exists())
+        self.assertFalse(list(self.path.parent.glob(".*.repair-*")))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(fixer.print_report(result), 1)
+        self.assertIn("SAVED:", output.getvalue())
+        self.assertIn("Original-byte backup:", output.getvalue())
+        self.assertIn("ERROR:", output.getvalue())
+
     def test_concurrent_change_before_final_check_is_preserved(self):
         changed = b'{"nodes":[],"edges":[]}\n'
         original_check = safety.assert_unchanged
