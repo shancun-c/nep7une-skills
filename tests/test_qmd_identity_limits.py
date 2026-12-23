@@ -18,7 +18,7 @@ class IdentityLimits(unittest.TestCase):
             with self.subTest(mode=mode), \
                     patch.object(Path, 'is_symlink', return_value=False), \
                     patch.object(Path, 'stat', return_value=SimpleNamespace(st_mode=mode)), \
-                    patch.object(Path, 'open') as opened:
+                    patch.object(q.os, 'open') as opened:
                 with self.assertRaisesRegex(ValueError, 'regular file'):
                     q.identity(Path('synthetic-special-file'))
                 opened.assert_not_called()
@@ -28,7 +28,7 @@ class IdentityLimits(unittest.TestCase):
             path = Path(tmp) / 'input'
             path.write_bytes(b'12345678')
             self.assertEqual(q.identity(path, max_bytes=8), q.identity(path))
-            with patch.object(Path, 'open') as opened:
+            with patch.object(q.os, 'open') as opened:
                 with self.assertRaisesRegex(ValueError, 'byte budget'):
                     q.identity(path, max_bytes=7)
                 opened.assert_not_called()
@@ -38,7 +38,7 @@ class IdentityLimits(unittest.TestCase):
             path = Path(tmp) / 'index.sqlite'
             path.write_bytes(b'123456789')
             manifest = {'index': {'path': str(path)}}
-            with patch.object(q, 'INDEX_MAX_BYTES', 8), patch.object(Path, 'open') as opened:
+            with patch.object(q, 'INDEX_MAX_BYTES', 8), patch.object(q.os, 'open') as opened:
                 with self.assertRaisesRegex(ValueError, 'byte budget'):
                     with q.checked_index_snapshot(manifest):
                         self.fail('oversized index was yielded')
@@ -49,11 +49,11 @@ class IdentityLimits(unittest.TestCase):
             path, replacement = Path(tmp) / 'input', Path(tmp) / 'replacement'
             path.write_bytes(b'original')
             replacement.write_bytes(b'replaced')
-            original_open = Path.open
+            original_open = os.open
             def replace_then_open(target, *args, **kwargs):
                 os.replace(replacement, path)
                 return original_open(target, *args, **kwargs)
-            with patch.object(Path, 'open', replace_then_open):
+            with patch.object(q.os, 'open', replace_then_open):
                 with self.assertRaisesRegex(ValueError, 'changed before inspection'):
                     q.identity(path)
 
@@ -61,7 +61,7 @@ class IdentityLimits(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'input'
             path.write_bytes(b'12345678')
-            original_open = Path.open
+            original_open = os.fdopen
             read_sizes = []
             class GrowingReader:
                 def __init__(self, handle):
@@ -75,12 +75,12 @@ class IdentityLimits(unittest.TestCase):
                 def read(self, size):
                     read_sizes.append(size)
                     if len(read_sizes) == 1:
-                        with original_open(path, 'ab') as writer:
+                        with path.open('ab') as writer:
                             writer.write(b'x' * 100)
                     return self.handle.read(size)
             def growing_open(target, *args, **kwargs):
                 return GrowingReader(original_open(target, *args, **kwargs))
-            with patch.object(Path, 'open', growing_open):
+            with patch.object(q.os, 'fdopen', growing_open):
                 with self.assertRaisesRegex(ValueError, 'byte budget'):
                     q.identity(path, max_bytes=8)
             self.assertEqual(read_sizes, [9])
@@ -105,7 +105,8 @@ class IdentityLimits(unittest.TestCase):
                     opened.st_birthtime_ns += 1
                 with self.subTest(path_changed=path_changed,
                                   descriptor_changed=descriptor_changed), \
-                        patch.object(q, 'os', SimpleNamespace(name='nt')), \
+                        patch.object(q, 'os', SimpleNamespace(name='nt', O_RDONLY=os.O_RDONLY,
+                            open=os.open, fdopen=os.fdopen, close=os.close)), \
                         patch.object(Path, 'stat', side_effect=[snapshot(100),
                             snapshot(101 if path_changed else 100)]), \
                         patch.object(Path, 'is_symlink', return_value=False), \
@@ -121,6 +122,75 @@ class IdentityLimits(unittest.TestCase):
                     else:
                         self.assertEqual(q.identity(path)['sha256'],
                                          hashlib.sha256(b'content').hexdigest())
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK'),
+                         'POSIX FIFO only')
+    def test_fifo_substitutions_never_wait_for_a_writer(self):
+        for scenario in ('identity', 'snapshot'):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'index.sqlite'
+                path.write_bytes(b'index bytes')
+                stamp = q.index_identity(path)
+                def swap():
+                    path.rename(path.with_suffix('.old'))
+                    os.mkfifo(path)
+                original_stat, original_open, original_os_open = Path.stat, Path.open, os.open
+                def stat_then_swap(target, *a, **k):
+                    result = original_stat(target, *a, **k)
+                    if target == path and k.get('follow_symlinks', True) and stat.S_ISREG(result.st_mode):
+                        swap()
+                    return result
+                def identity_then_swap(target):
+                    swap()
+                    return stamp
+                def guard_path_open(target, *args, **kwargs):
+                    if target == path and stat.S_ISFIFO(target.lstat().st_mode):
+                        self.fail('blocking Path.open on substituted FIFO')
+                    return original_open(target, *args, **kwargs)
+                def guard_os_open(target, flags, *args, **kwargs):
+                    if Path(target) == path and stat.S_ISFIFO(path.lstat().st_mode):
+                        self.assertTrue(flags & os.O_NONBLOCK, 'FIFO open must not block')
+                    return original_os_open(target, flags, *args, **kwargs)
+                with patch.object(Path, 'open', guard_path_open), \
+                        patch.object(q.os, 'open', guard_os_open):
+                    if scenario == 'identity':
+                        with patch.object(Path, 'stat', stat_then_swap):
+                            with self.assertRaisesRegex(ValueError, 'regular file|changed before'):
+                                q.index_identity(path)
+                    else:
+                        with patch.object(q, 'index_identity', identity_then_swap):
+                            with self.assertRaisesRegex(ValueError, 'regular file|changed before'):
+                                with q.checked_index_snapshot({'index': stamp}):
+                                    self.fail('FIFO yielded')
+                self.assertEqual(path.with_suffix('.old').read_bytes(), b'index bytes')
+
+    def test_reparse_descriptor_refused_before_wrapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'input'
+            path.write_bytes(b'original')
+            info = SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0x400)
+            close = os.close
+            with patch.object(q.stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400, create=True), \
+                    patch.object(q.os, 'fstat', return_value=info), \
+                    patch.object(q.os, 'fdopen') as wrapped, \
+                    patch.object(q.os, 'close', wraps=close) as closed:
+                with self.assertRaisesRegex(ValueError, 'reparse point'):
+                    q.identity(path)
+                wrapped.assert_not_called()
+                closed.assert_called_once()
+            self.assertEqual(path.read_bytes(), b'original')
+
+    def test_wrapper_failure_closes_owned_descriptor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'input'
+            path.write_bytes(b'original')
+            close = os.close
+            with patch.object(q.os, 'fdopen', side_effect=OSError('wrapper failed')), \
+                    patch.object(q.os, 'close', wraps=close) as closed:
+                with self.assertRaisesRegex(OSError, 'wrapper failed'):
+                    q.identity(path)
+                closed.assert_called_once()
+            self.assertEqual(path.read_bytes(), b'original')
 
     def test_empty_file_and_invalid_limits(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -21,6 +21,28 @@ except ImportError:
 INDEX_MAX_BYTES = 64 * 1024 * 1024
 
 
+def require_regular(info):
+    if (not stat.S_ISREG(info.st_mode) or
+            getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+        raise ValueError('identity requires a regular file (not a reparse point)')
+
+
+@contextmanager
+def open_regular(path):
+    # A substituted FIFO must not wait for another process to open it.
+    # NOFOLLOW is a POSIX leaf safeguard, not parent-directory writer exclusion.
+    flags = (os.O_RDONLY + getattr(os, 'O_BINARY', 0) + getattr(os, 'O_NONBLOCK', 0)
+             + getattr(os, 'O_NOFOLLOW', 0))
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        require_regular(opened)
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            yield stream, opened
+    finally:
+        os.close(fd)
+
+
 def identity(path, *, max_bytes=None):
     """Hash a regular file, optionally with an enforced streaming byte budget.
 
@@ -33,8 +55,7 @@ def identity(path, *, max_bytes=None):
     if path.is_symlink():
         raise ValueError('symlink identity forbidden')
     before = path.stat()
-    if not stat.S_ISREG(before.st_mode):
-        raise ValueError('identity requires a regular file')
+    require_regular(before)
     if max_bytes is not None and before.st_size > max_bytes:
         raise ValueError('identity byte budget exceeded')
     fields = lambda s: (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
@@ -48,9 +69,8 @@ def identity(path, *, max_bytes=None):
         return values
     digest = hashlib.sha256()
     total = 0
-    with path.open('rb') as f:
-        opened = os.fstat(f.fileno())
-        if not stat.S_ISREG(opened.st_mode) or cross_fields(opened) != cross_fields(before):
+    with open_regular(path) as (f, opened):
+        if cross_fields(opened) != cross_fields(before):
             raise ValueError('file changed before inspection')
         while True:
             read_size = 65536 if max_bytes is None else min(65536, max_bytes-total+1)
@@ -63,7 +83,8 @@ def identity(path, *, max_bytes=None):
             digest.update(block)
         finished = os.fstat(f.fileno())
     after = path.stat()
-    if fields(opened) != fields(finished) or fields(before) != fields(after):
+    require_regular(after)
+    if path.is_symlink() or fields(opened) != fields(finished) or fields(before) != fields(after):
         raise ValueError('file changed during inspection')
     return {'path': str(path.resolve()), 'stat': list(fields(after)), 'sha256': digest.hexdigest()}
 
@@ -90,7 +111,8 @@ def checked_index_snapshot(manifest):
     index=Path(manifest['index']['path'])
     reject_sidecars(index)
     if index_identity(index)!=manifest['index']:raise ValueError('index identity mismatch')
-    with index.open('rb') as source:
+    with open_regular(index) as (source, opened):
+        if opened.st_size > INDEX_MAX_BYTES:raise ValueError('synthetic index grew beyond 64 MiB')
         raw=source.read(INDEX_MAX_BYTES+1)
     if len(raw)>INDEX_MAX_BYTES:raise ValueError('synthetic index grew beyond 64 MiB')
     if hashlib.sha256(raw).hexdigest()!=manifest['index']['sha256']:
