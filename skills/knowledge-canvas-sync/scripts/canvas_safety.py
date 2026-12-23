@@ -16,6 +16,14 @@ class CanvasError(ValueError):
     pass
 
 
+class CanvasCleanupError(CanvasError):
+    """A cleanup failure must not hide whether replacement already committed."""
+    def __init__(self, message, saved, backup):
+        super().__init__(message)
+        self.saved = saved
+        self.backup = backup
+
+
 MAX_JSON_DEPTH = 64
 MAX_CANVAS_BYTES = 16 * 1024 * 1024
 
@@ -252,7 +260,8 @@ def save_canvas(canvas, path, original, original_stat):
     encoded = encode_canvas(canvas)
     lock = path.with_name(path.name + ".repair.lock")
     lock_fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    temp_name = None
+    temp_name = backup_name = primary = None
+    backup_ready = saved = False
     try:
         os.close(lock_fd)
         assert_unchanged(path, original, original_stat)
@@ -261,6 +270,7 @@ def save_canvas(canvas, path, original, original_stat):
             handle.write(original)
             handle.flush()
             os.fsync(handle.fileno())
+        backup_ready = True
         fd, temp_name = tempfile.mkstemp(prefix="." + path.name + ".repair-", dir=path.parent)
         with os.fdopen(fd, "wb") as handle:
             handle.write(encoded)
@@ -269,12 +279,26 @@ def save_canvas(canvas, path, original, original_stat):
         os.chmod(temp_name, stat.S_IMODE(original_stat.st_mode))
         assert_unchanged(path, original, original_stat)
         os.replace(temp_name, path)
+        saved = True
         temp_name = None
         return backup_name
+    except BaseException as exc:
+        primary = exc
+        raise
     finally:
-        if temp_name is not None:
-            os.unlink(temp_name)
-        os.unlink(lock)
+        cleanup_errors = []
+        for label, entry in (("temporary file", temp_name), ("repair lock", lock)):
+            if entry is None:
+                continue
+            try:
+                os.unlink(entry)
+            except OSError as exc:
+                cleanup_errors.append(f"{label} cleanup failed ({exc})")
+        if cleanup_errors and (primary is None or isinstance(primary, Exception)):
+            message = "; ".join(cleanup_errors)
+            if primary is not None:
+                message = f"{primary}; {message}"
+            raise CanvasCleanupError(message, saved, backup_name if backup_ready else None) from primary
 
 
 def resolve_path(argument=None):
