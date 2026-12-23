@@ -24,7 +24,7 @@ class CanvasSizeTests(unittest.TestCase):
 
     def test_oversized_stat_is_rejected_without_opening_file(self):
         self.path.write_bytes(b"x" * 129)
-        with patch.object(safety, "MAX_CANVAS_BYTES", 128), patch.object(Path, "open") as opened:
+        with patch.object(safety, "MAX_CANVAS_BYTES", 128), patch.object(safety.os, "open") as opened:
             with self.assertRaisesRegex(safety.CanvasError, "input exceeds"):
                 safety.snapshot(self.path)
             opened.assert_not_called()
@@ -37,17 +37,17 @@ class CanvasSizeTests(unittest.TestCase):
         with patch.object(safety, "MAX_CANVAS_BYTES", 128), \
                 patch.object(Path, "lstat", return_value=small), \
                 patch.object(safety.os, "fstat", return_value=large), \
-                patch.object(Path, "open") as opened:
+                patch.object(safety.os, "fdopen") as opened:
             with self.assertRaisesRegex(safety.CanvasError, "input exceeds"):
                 safety.snapshot(self.path)
-            opened.return_value.__enter__.return_value.read.assert_not_called()
+            opened.assert_not_called()
 
     def test_growing_input_uses_a_bounded_read_and_rejects(self):
         self.path.write_bytes(b"x")
         small = self.path.stat()
         with patch.object(safety, "MAX_CANVAS_BYTES", 128), \
                 patch.object(safety.os, "fstat", return_value=small), \
-                patch.object(Path, "open") as opened:
+                patch.object(safety.os, "fdopen") as opened:
             handle = opened.return_value.__enter__.return_value
             handle.read.return_value = b"x" * 129
             with self.assertRaisesRegex(safety.CanvasError, "input exceeds"):

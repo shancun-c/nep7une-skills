@@ -177,32 +177,44 @@ def validate(canvas, colors=True):
     return errors
 
 
-def snapshot(path):
-    path = Path(path)
-    entry = path.lstat()
-    if stat.S_ISLNK(entry.st_mode):
-        raise CanvasError("Refusing a symlink canvas")
+def checked_canvas_stat(entry):
+    if stat.S_ISLNK(entry.st_mode) or (getattr(entry, 'st_file_attributes', 0)
+                                      & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+        raise CanvasError("Refusing a symlink or reparse-point canvas")
     if not stat.S_ISREG(entry.st_mode):
         raise CanvasError("Canvas must be a regular file")
     if entry.st_size > MAX_CANVAS_BYTES:
         raise CanvasError(f"Canvas input exceeds {MAX_CANVAS_BYTES} bytes")
-    with path.open("rb") as handle:
-        before = os.fstat(handle.fileno())
-        if not stat.S_ISREG(before.st_mode):
-            raise CanvasError("Canvas must be a regular file")
-        if before.st_size > MAX_CANVAS_BYTES:
-            raise CanvasError(f"Canvas input exceeds {MAX_CANVAS_BYTES} bytes")
+
+
+def snapshot(path):
+    path = Path(path)
+    entry = path.lstat()
+    checked_canvas_stat(entry)
+    # A FIFO substituted after lstat must not block waiting for a writer.
+    # NOFOLLOW protects the POSIX leaf; descriptor/path identity checks still
+    # run on platforms without either optional flag.
+    flags = (os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NONBLOCK', 0)
+             | getattr(os, 'O_NOFOLLOW', 0))
+    fd = os.open(path, flags)
+    try:
+        before = os.fstat(fd)
+        checked_canvas_stat(before)
         if path_file_fingerprint(entry) != path_file_fingerprint(before):
             raise CanvasError("Canvas changed before opening; retry with editors closed")
-        raw = handle.read(MAX_CANVAS_BYTES + 1)
-        if len(raw) > MAX_CANVAS_BYTES:
-            raise CanvasError(f"Canvas input exceeds {MAX_CANVAS_BYTES} bytes")
-        after = os.fstat(handle.fileno())
+        # This scope retains descriptor ownership even if wrapping fails.
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            raw = handle.read(MAX_CANVAS_BYTES + 1)
+            if len(raw) > MAX_CANVAS_BYTES:
+                raise CanvasError(f"Canvas input exceeds {MAX_CANVAS_BYTES} bytes")
+            after = os.fstat(fd)
+    finally:
+        os.close(fd)
     if fingerprint(before) != fingerprint(after):
         raise CanvasError("Canvas changed while reading; retry with editors closed")
     current = path.lstat()
-    if (not stat.S_ISREG(current.st_mode)
-            or path_file_fingerprint(current) != path_file_fingerprint(after)):
+    checked_canvas_stat(current)
+    if path_file_fingerprint(current) != path_file_fingerprint(after):
         raise CanvasError("Canvas path changed while reading; retry with editors closed")
     return raw, after
 
