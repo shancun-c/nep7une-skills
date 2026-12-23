@@ -234,28 +234,85 @@ class CanvasSafetyTests(unittest.TestCase):
     def test_replacement_between_lstat_and_open_is_rejected(self):
         replacement = self.path.with_name("replacement.canvas")
         replacement.write_bytes(self.original)
-        original_open = Path.open
+        original_open = os.open
         def swapped(path, *args, **kwargs):
             if path == self.path:
                 os.replace(replacement, self.path)
             return original_open(path, *args, **kwargs)
-        with patch.object(Path, "open", swapped):
+        with patch.object(safety.os, "open", swapped):
             with self.assertRaises(safety.CanvasError):
                 safety.snapshot(self.path)
         self.assertEqual(self.path.read_bytes(), self.original)
 
     def test_mutation_between_lstat_and_open_is_rejected(self):
-        original_open = Path.open
+        original_open = os.open
         changed = self.original + b" "
         def mutated(path, *args, **kwargs):
             if path == self.path:
-                with original_open(path, "wb") as handle:
+                with path.open("wb") as handle:
                     handle.write(changed)
             return original_open(path, *args, **kwargs)
-        with patch.object(Path, "open", mutated):
+        with patch.object(safety.os, "open", mutated):
             with self.assertRaises(safety.CanvasError):
                 safety.snapshot(self.path)
         self.assertEqual(self.path.read_bytes(), changed)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK'), 'requires POSIX FIFO support')
+    def test_fifo_substituted_after_lstat_is_refused_without_writer(self):
+        code = """
+import os, sys, pathlib
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import canvas_safety
+path = pathlib.Path(sys.argv[2])
+original = pathlib.Path.lstat
+first = True
+def swapped(target, *args, **kwargs):
+    global first
+    info = original(target, *args, **kwargs)
+    if target == path and first:
+        first = False
+        target.rename(target.with_suffix('.old'))
+        os.mkfifo(target)
+    return info
+with patch.object(pathlib.Path, 'lstat', swapped):
+    try:
+        canvas_safety.snapshot(path)
+    except canvas_safety.CanvasError as exc:
+        print(str(exc))
+        sys.exit(1)
+"""
+        proc = subprocess.run([sys.executable, '-B', '-c', code, str(SCRIPTS), str(self.path)],
+                              capture_output=True, timeout=5)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(b'Canvas must be a regular file', proc.stdout)
+        self.assertEqual(self.path.with_suffix('.old').read_bytes(), self.original)
+        self.assertFalse(list(self.path.parent.glob('*.backup-*')))
+        self.assertFalse(list(self.path.parent.glob('*.repair.lock')))
+
+    def test_reparse_point_metadata_refused_before_open(self):
+        info = SimpleNamespace(st_mode=self.path.stat().st_mode,
+                               st_file_attributes=0x400, st_size=len(self.original))
+        with patch.object(safety.stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400, create=True), \
+                patch.object(Path, 'lstat', return_value=info), \
+                patch.object(safety.os, 'open') as opened:
+            with self.assertRaisesRegex(safety.CanvasError, 'reparse-point'):
+                safety.snapshot(self.path)
+            opened.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_failed_descriptor_wrapper_closes_opened_file(self):
+        original_close = os.close
+        closed = []
+        def tracked(fd):
+            closed.append(fd)
+            return original_close(fd)
+        with patch.object(safety.os, 'fdopen', side_effect=OSError('wrapper failed')), \
+                patch.object(safety.os, 'close', side_effect=tracked):
+            with self.assertRaisesRegex(OSError, 'wrapper failed'):
+                safety.snapshot(self.path)
+        self.assertEqual(len(closed), 1)
+        self.assertEqual(self.path.read_bytes(), self.original)
 
     def test_path_replacement_after_read_is_rejected(self):
         replacement = self.path.with_name("replacement.canvas")
