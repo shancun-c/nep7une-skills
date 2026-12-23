@@ -115,6 +115,32 @@ class InstallSafety(unittest.TestCase):
                 self.assertIn('Installation refused: Invalid ownership marker.', stderr.getvalue())
                 self.assertEqual(before, mod.snapshot(self.base))
 
+    def test_duplicate_ownership_keys_refused_in_preview_and_install(self):
+        self.install()
+        marker = self.target / mod.MARKER
+        valid = json.loads(marker.read_text(encoding='utf-8'))
+        (self.source / 'SKILL.md').write_text('v2')
+        raw = json.dumps(valid)
+        cases = (
+            raw.replace('"schema": 1', '"schema": 2, "schema": 1'),
+            raw.replace('"schema": 1', '"schema": 1, "schema": 1'),
+            raw.replace('"SKILL.md":', '"SKILL.md": "conflicting digest", "SKILL.md":'),
+        )
+        for payload in cases:
+            self.assertNotEqual(payload, raw)
+            marker.write_text(payload, encoding='utf-8')
+            before = mod.snapshot(self.base)
+            for dry_run in (True, False):
+                with self.subTest(payload=payload, dry_run=dry_run), patch.object(
+                        mod.os, 'rename', side_effect=AssertionError('unexpected swap')):
+                    with self.assertRaisesRegex(ValueError, 'Duplicate ownership marker key'):
+                        self.install(dry_run=dry_run)
+                    self.assertEqual(before, mod.snapshot(self.base))
+        # A unique marker remains usable for an ordinary managed update.
+        marker.write_text(raw, encoding='utf-8')
+        self.install()
+        self.assertEqual((self.target / 'SKILL.md').read_text(), 'v2')
+
     def test_unchanged_reinstall_does_not_swap_or_create_backup(self):
         self.install()
         (self.target / 'notes.txt').write_text('user notes')

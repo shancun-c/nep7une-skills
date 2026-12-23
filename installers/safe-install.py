@@ -25,6 +25,16 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def unique_marker_pairs(pairs):
+    """A managed-file ownership claim must not depend on JSON key order."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate ownership marker key.')
+        result[key] = value
+    return result
+
+
 def checked_lstat(path):
     """Reject links and Windows reparse points without following the entry."""
     value = path.lstat()
@@ -145,7 +155,8 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
         marker = target / MARKER
         if not marker.is_file():
             raise ValueError('Nonempty target is not managed. Choose a new directory; migrate user files manually.')
-        meta = json.loads(marker.read_text(encoding='utf-8'))
+        meta = json.loads(marker.read_text(encoding='utf-8'),
+                          object_pairs_hook=unique_marker_pairs)
         if not isinstance(meta, dict) or type(meta.get('schema')) is not int:
             raise ValueError('Invalid ownership marker.')
         if (meta.get('schema'), meta.get('skill'), meta.get('collection')) != (1, skill, collection):
