@@ -99,6 +99,21 @@ class InstallSafety(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(descriptors[0])
 
+    def test_snapshot_of_extension_specific_execute_modes(self):
+        self.install()
+        raw = b'synthetic user-owned file, never executed'
+        for extension in ('.exe', '.bat', '.cmd', '.com'):
+            (self.target / ('helper' + extension)).write_bytes(raw)
+        before = mod.snapshot(self.target)
+        for extension in ('.exe', '.bat', '.cmd', '.com'):
+            self.assertEqual(before['helper' + extension][0], mod.digest(raw))
+        (self.source / 'SKILL.md').write_text('v2')
+        self.install()
+        after = mod.snapshot(self.target)
+        self.assertEqual((self.target / 'SKILL.md').read_text(), 'v2')
+        for extension in ('.exe', '.bat', '.cmd', '.com'):
+            self.assertEqual(after['helper' + extension], before['helper' + extension])
+
     @unittest.skipUnless(hasattr(os, 'mkfifo'), 'POSIX FIFO fixture')
     def test_snapshot_refuses_fifo_replacing_regular_before_read(self):
         file = self.source / 'SKILL.md'

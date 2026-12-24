@@ -62,7 +62,10 @@ def file_identity(value, *, cross=False):
     # Windows descriptor and pathname ctime can mean creation/change time.
     stamp = (value.st_birthtime_ns if cross and os.name == 'nt'
              and hasattr(value, 'st_birthtime_ns') else value.st_ctime_ns)
-    return (value.st_dev, value.st_ino, value.st_size, value.st_mode,
+    # Windows pathname stat adds execute bits based on the extension whereas
+    # descriptor stat does not. Retain full modes for same-API change detection.
+    mode = value.st_mode & ~0o111 if cross and os.name == 'nt' else value.st_mode
+    return (value.st_dev, value.st_ino, value.st_size, mode,
             value.st_mtime_ns, stamp)
 
 
