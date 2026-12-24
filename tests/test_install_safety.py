@@ -513,6 +513,49 @@ class InstallSafety(unittest.TestCase):
         self.assertEqual((self.target / 'mine').read_text(), 'concurrent edit')
         self.assertEqual((self.target / 'SKILL.md').read_text(), 'v1')
 
+    def test_stage_cleanup_failure_reports_original_refusal_and_preserves_lock(self):
+        self.install()
+        (self.target / 'notes.txt').write_text('local')
+        (self.source / 'SKILL.md').write_text('v2')
+        with patch.object(mod, 'verify_stage', side_effect=ValueError('injected stage refusal')), \
+                patch.object(mod.shutil, 'rmtree', side_effect=OSError('injected cleanup failure')):
+            with self.assertRaisesRegex(OSError, 'No installation promoted.*cleanup failure.*stage refusal') as error:
+                self.install()
+        lock = self.target.with_name('.demo-skill.install-lock')
+        stages = list(self.target.parent.glob('.demo-skill.stage-*'))
+        self.assertTrue(lock.is_dir())
+        self.assertEqual(len(stages), 1)
+        self.assertIn(str(lock), str(error.exception))
+        self.assertIn(str(stages[0]), str(error.exception))
+        self.assertEqual((self.target / 'SKILL.md').read_text(), 'v1')
+        self.assertEqual((self.target / 'notes.txt').read_text(), 'local')
+
+    def test_lock_cleanup_failure_after_promotion_reports_committed_state(self):
+        self.install()
+        (self.source / 'SKILL.md').write_text('v2')
+        lock = self.target.with_name('.demo-skill.install-lock')
+        rmdir = Path.rmdir
+        def fail_lock(path):
+            if path == lock:
+                raise OSError('injected lock cleanup failure')
+            return rmdir(path)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr), \
+                patch.object(Path, 'rmdir', fail_lock), patch.object(sys, 'argv', [
+                    'safe-install.py', '--repo', str(self.repo), '--source', str(self.source),
+                    '--target', str(self.target), '--root', str(self.root),
+                    '--skill', 'demo-skill', '--collection', 'collection']):
+            self.assertEqual(mod.main(), 1)
+        self.assertNotIn('Installed:', stdout.getvalue())
+        self.assertNotIn('Installation refused:', stderr.getvalue())
+        self.assertRegex(stderr.getvalue(), 'Installation cleanup incomplete: Installation promoted.*lock cleanup failure')
+        self.assertEqual((self.target / 'SKILL.md').read_text(), 'v2')
+        backups = list((self.root.parent / '.nep7une-skill-backups').glob('demo-skill-*'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / 'SKILL.md').read_text(), 'v1')
+        self.assertIn(str(backups[0]), stderr.getvalue())
+        self.assertTrue(lock.is_dir())
+
     def test_failed_promotion_and_rollback_preserve_recovery_state(self):
         self.install()
         (self.target / 'notes.txt').write_text('local')
