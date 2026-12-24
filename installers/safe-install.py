@@ -58,6 +58,45 @@ def no_symlinks(path):
             pass
 
 
+def file_identity(value, *, cross=False):
+    # Windows descriptor and pathname ctime can mean creation/change time.
+    stamp = (value.st_birthtime_ns if cross and os.name == 'nt'
+             and hasattr(value, 'st_birthtime_ns') else value.st_ctime_ns)
+    # Windows pathname stat adds execute bits based on the extension whereas
+    # descriptor stat does not. Retain full modes for same-API change detection.
+    mode = value.st_mode & ~0o111 if cross and os.name == 'nt' else value.st_mode
+    return (value.st_dev, value.st_ino, value.st_size, mode,
+            value.st_mtime_ns, stamp)
+
+
+def snapshot_digest(path, before):
+    """Hash one verified regular descriptor without loading the file into memory."""
+    flags = os.O_RDONLY + getattr(os, 'O_BINARY', 0)
+    flags += getattr(os, 'O_NONBLOCK', 0) + getattr(os, 'O_NOFOLLOW', 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if (not stat.S_ISREG(opened.st_mode)
+                or getattr(opened, 'st_file_attributes', 0) & 0x400
+                or file_identity(opened, cross=True) != file_identity(before, cross=True)):
+            raise ValueError(f'File changed before snapshot read: {path}')
+        h = hashlib.sha256()
+        remaining = opened.st_size
+        while remaining:
+            part = os.read(fd, min(remaining, 64 * 1024))
+            if not part:
+                raise ValueError(f'File changed during snapshot read: {path}')
+            h.update(part)
+            remaining -= len(part)
+        if os.read(fd, 1) or file_identity(os.fstat(fd)) != file_identity(opened):
+            raise ValueError(f'File changed during snapshot read: {path}')
+    finally:
+        os.close(fd)
+    if file_identity(checked_lstat(path)) != file_identity(before):
+        raise ValueError(f'File changed during snapshot read: {path}')
+    return h.hexdigest()
+
+
 def snapshot(root, *, source_package=False):
     """Hash planned files; inspect but do not package generated source caches."""
     result = {}
@@ -75,7 +114,7 @@ def snapshot(root, *, source_package=False):
             value = checked_lstat(p)
             if stat.S_ISREG(value.st_mode):
                 if included:
-                    result[rel] = [digest(p.read_bytes()), value.st_mode & 0o777]
+                    result[rel] = [snapshot_digest(p, value), value.st_mode & 0o777]
             elif stat.S_ISDIR(value.st_mode):
                 include_subtree = included and not (source_package and p.name == '__pycache__')
                 if include_subtree:

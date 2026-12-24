@@ -60,6 +60,79 @@ class InstallSafety(unittest.TestCase):
         self.install()
         self.assertEqual(before, mod.snapshot(self.target))
 
+    def test_snapshot_hashes_bounded_chunks_and_rejects_replacement(self):
+        file = self.source / 'SKILL.md'
+        raw = b'x' * (128 * 1024 + 1)
+        file.write_bytes(raw)
+        real_read = os.read
+        def bounded(fd, size):
+            self.assertLessEqual(size, 64 * 1024)
+            return real_read(fd, size)
+        with patch.object(mod.os, 'read', bounded):
+            self.assertEqual(mod.snapshot(self.source)['SKILL.md'][0], mod.digest(raw))
+        real_open = os.open
+        def replace(path, flags, *args, **kwargs):
+            if Path(path) == file:
+                replacement = file.with_name('replacement')
+                replacement.write_bytes(b'y' * len(raw))
+                os.replace(replacement, file)
+            return real_open(path, flags, *args, **kwargs)
+        with patch.object(mod.os, 'open', replace):
+            with self.assertRaisesRegex(ValueError, 'File changed before snapshot read'):
+                mod.snapshot(self.source)
+
+    def test_snapshot_detects_growth_and_closes_descriptor(self):
+        file = self.source / 'SKILL.md'
+        file.write_bytes(b'x' * 65537)
+        real_read = os.read
+        descriptors = []
+        def grow(fd, size):
+            if not descriptors:
+                descriptors.append(fd)
+                with file.open('ab') as stream:
+                    stream.write(b'extra')
+            return real_read(fd, size)
+        with patch.object(mod.os, 'read', grow):
+            with self.assertRaisesRegex(ValueError, 'File changed during snapshot read'):
+                mod.snapshot_digest(file, mod.checked_lstat(file))
+        self.assertEqual(len(descriptors), 1)
+        with self.assertRaises(OSError):
+            os.fstat(descriptors[0])
+
+    def test_snapshot_of_extension_specific_execute_modes(self):
+        self.install()
+        raw = b'synthetic user-owned file, never executed'
+        for extension in ('.exe', '.bat', '.cmd', '.com'):
+            (self.target / ('helper' + extension)).write_bytes(raw)
+        before = mod.snapshot(self.target)
+        for extension in ('.exe', '.bat', '.cmd', '.com'):
+            self.assertEqual(before['helper' + extension][0], mod.digest(raw))
+        (self.source / 'SKILL.md').write_text('v2')
+        self.install()
+        after = mod.snapshot(self.target)
+        self.assertEqual((self.target / 'SKILL.md').read_text(), 'v2')
+        for extension in ('.exe', '.bat', '.cmd', '.com'):
+            self.assertEqual(after['helper' + extension], before['helper' + extension])
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'POSIX FIFO fixture')
+    def test_snapshot_refuses_fifo_replacing_regular_before_read(self):
+        file = self.source / 'SKILL.md'
+        real_stat, real_read = mod.checked_lstat, Path.read_bytes
+        def swap(path):
+            value = real_stat(path)
+            if path == file and not path.is_fifo():
+                path.unlink()
+                os.mkfifo(path)
+            return value
+        def guard(path):
+            if path == file and path.is_fifo():
+                self.fail('unsafe pathname read of substituted FIFO')
+            return real_read(path)
+        with patch.object(mod, 'checked_lstat', swap), patch.object(Path, 'read_bytes', guard):
+            with self.assertRaisesRegex(ValueError, 'File changed before snapshot read'):
+                mod.snapshot(self.source)
+        self.assertTrue(file.is_fifo())
+
     def test_generated_source_cache_is_not_installed_or_claimed(self):
         cache = self.source / 'scripts/__pycache__'
         cache.mkdir(parents=True)
