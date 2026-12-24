@@ -71,6 +71,14 @@ There is no automated rollback command in this version. If installation is
 interrupted between directory renames, preserve the target, staging directory,
 backup, and reported diagnostics. Confirm no installer or other writer is still
 running before investigating a stale lock. Do not simply delete a lock to retry.
+If promotion fails after the original directory has moved, the installer tries
+to restore it only when the target entry is absent. If that restoration fails,
+or a target entry reappears (including a dangling link), it reports both errors
+and the target, backup, stage and lock paths. It deliberately leaves the
+remaining evidence and lock in place, exits nonzero, and does not overwrite a
+reappeared target. Inspect the reported paths before any recovery or retry.
+An ordinary promotion failure with successful restoration retains the prior
+behavior: remove the temporary stage and release the installer lock.
 
 Inspect the recorded backup and compare its manifest/content with the intended
 previous version. Restore a reviewed previous directory only after isolating the
