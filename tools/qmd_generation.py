@@ -94,22 +94,55 @@ def verify_fts(manifest, node):
     index=Path(manifest['index']['path'])
     with checked_index_snapshot(manifest) as db:
         db.execute('BEGIN')
-        rows=db.execute('SELECT d.id,d.collection,d.path,d.title,c.doc FROM documents d JOIN content c ON d.hash=c.hash WHERE d.active=1 ORDER BY d.id').fetchall()
+        # A small DB can expand into many repeated document bodies in a join.
+        # Enforce the normalization budgets before retaining each row in Python,
+        # including an early scope check for duplicate or unexpected paths.
+        sources=manifest['sources']
+        if len(sources)>NORMALIZER_MAX_ROWS:
+            raise ValueError('normalizer row budget exceeded')
+        rows, observed, total = [], {}, 0
+        for row in db.execute('SELECT d.id,d.collection,d.path,d.title,c.doc FROM documents d JOIN content c ON d.hash=c.hash WHERE d.active=1 ORDER BY d.id'):
+            identifier,col,path,title,body=row
+            if type(identifier) is not int or any(not isinstance(v,str) for v in (col,path,title,body)):
+                raise ValueError('invalid indexed row')
+            if (len(rows)>=len(sources) or col!=manifest['collection']
+                    or path not in sources or path in observed):
+                raise ValueError('indexed source scope mismatch')
+            values=[col+'/'+path,title,body]
+            if sum(len(v) for v in values)>NORMALIZER_BATCH_BYTES:
+                raise ValueError('normalizer single row exceeds batch budget')
+            size=len(json.dumps(values,ensure_ascii=False).encode('utf-8'))
+            if size>NORMALIZER_BATCH_BYTES:
+                raise ValueError('normalizer single row exceeds batch budget')
+            total+=size
+            if total>NORMALIZER_TOTAL_BYTES:
+                raise ValueError('normalizer cumulative input budget exceeded')
+            rows.append(row)
+            observed[path]=body
+        if set(observed)!=set(sources):
+            raise ValueError('indexed source scope mismatch')
         # Ground expected content in authorized originals/manifest, NOT content.doc
         # alone: coherent modifications of content + FTS must still be rejected.
-        sources=manifest['sources']
-        observed={path:body for _,col,path,title,body in rows if col==manifest['collection']}
-        if len(rows)!=len(sources) or set(observed)!=set(sources):
-            raise ValueError('indexed source scope mismatch')
         for name,body in observed.items():
             if _hash(body)!=sources[name] or body!=_read(Path(manifest['root']),name) or body!=_read(Path(manifest['staging_root']),name):
                 raise ValueError('indexed body differs from authorized source')
-        if {row[0] for row in db.execute('SELECT doc FROM content')}!=set(observed.values()):
+        expected_content=set(observed.values())
+        stored=set()
+        for (body,) in db.execute('SELECT doc FROM content'):
+            if not isinstance(body,str) or body not in expected_content:
+                raise ValueError('unexpected stored source content')
+            stored.add(body)
+        if stored!=expected_content:
             raise ValueError('unexpected stored source content')
         norm = _normalize_rows(rows, node)
-        wanted=[(row[0],*norm[i*3:i*3+3]) for i,row in enumerate(rows)]
-        actual=db.execute('SELECT rowid,filepath,title,body FROM documents_fts ORDER BY rowid').fetchall()
-        if actual!=wanted:raise ValueError('FTS normalized content mismatch')
+        # Compare one FTS row at a time, including an explicit extra-row check;
+        # do not materialize an unbounded list of mismatching results.
+        actual=iter(db.execute('SELECT rowid,filepath,title,body FROM documents_fts ORDER BY rowid'))
+        for i,row in enumerate(rows):
+            if next(actual,None)!=(row[0],*norm[i*3:i*3+3]):
+                raise ValueError('FTS normalized content mismatch')
+        if next(actual,None) is not None:
+            raise ValueError('FTS normalized content mismatch')
         # integrity-check is an INSERT command, so run only on an in-memory copy.
         copy=sqlite3.connect(':memory:')
         try:
