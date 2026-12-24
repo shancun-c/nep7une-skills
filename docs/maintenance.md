@@ -87,6 +87,9 @@ cleanup after promotion does not claim that the old installation is active.
 Inspect the recorded backup and compare its manifest/content with the intended
 previous version. Restore a reviewed previous directory only after isolating the
 current one and stopping all writers. Validate local state and discovery again.
+Snapshot hashing reads regular files in bounded chunks from checked descriptors
+and refuses a changed file or substituted FIFO. This does not bound total
+tree size or make the later copy operations race-free.
 A directory swap is not a fully atomic multi-file transaction, and final snapshot
 checks cannot prevent a writer from modifying files immediately afterwards.
 
