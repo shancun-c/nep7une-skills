@@ -513,6 +513,78 @@ class InstallSafety(unittest.TestCase):
         self.assertEqual((self.target / 'mine').read_text(), 'concurrent edit')
         self.assertEqual((self.target / 'SKILL.md').read_text(), 'v1')
 
+    def test_failed_promotion_and_rollback_preserve_recovery_state(self):
+        self.install()
+        (self.target / 'notes.txt').write_text('local')
+        (self.source / 'SKILL.md').write_text('v2')
+        rename = os.rename
+        def fail_rename(src, dst):
+            if '.stage-' in str(src):
+                raise OSError('injected promotion failure')
+            if '.nep7une-skill-backups' in str(src):
+                raise OSError('injected rollback failure')
+            return rename(src, dst)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), patch.object(sys, 'argv', [
+                'safe-install.py', '--repo', str(self.repo), '--source', str(self.source),
+                '--target', str(self.target), '--root', str(self.root),
+                '--skill', 'demo-skill', '--collection', 'collection']), \
+                patch.object(mod.os, 'rename', side_effect=fail_rename):
+            self.assertEqual(mod.main(), 1)
+        backups = list((self.root.parent / '.nep7une-skill-backups').glob('demo-skill-*'))
+        stages = list(self.target.parent.glob('.demo-skill.stage-*'))
+        lock = self.target.with_name('.demo-skill.install-lock')
+        self.assertFalse(self.target.exists())
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / 'SKILL.md').read_text(), 'v1')
+        self.assertEqual((backups[0] / 'notes.txt').read_text(), 'local')
+        self.assertEqual(len(stages), 1)
+        self.assertEqual((stages[0] / 'SKILL.md').read_text(), 'v2')
+        self.assertTrue(lock.is_dir())
+        message = stderr.getvalue()
+        for detail in ('Recovery required', 'injected promotion failure', 'injected rollback failure',
+                       str(backups[0]), str(stages[0]), str(lock)):
+            self.assertIn(detail, message)
+        with self.assertRaisesRegex(ValueError, 'lock already exists'):
+            self.install(dry_run=True)
+
+    def test_failed_promotion_never_overwrites_reappeared_target(self):
+        self.install()
+        (self.source / 'SKILL.md').write_text('v2')
+        rename = os.rename
+        def reappeared(src, dst):
+            if '.stage-' in str(src):
+                self.target.mkdir()
+                (self.target / 'unrelated.txt').write_text('do not overwrite')
+                raise OSError('injected promotion failure')
+            return rename(src, dst)
+        with patch.object(mod.os, 'rename', side_effect=reappeared):
+            with self.assertRaisesRegex(OSError, 'Recovery required.*target exists'):
+                self.install()
+        self.assertEqual((self.target / 'unrelated.txt').read_text(), 'do not overwrite')
+        self.assertEqual(len(list((self.root.parent / '.nep7une-skill-backups').glob('demo-skill-*'))), 1)
+        self.assertEqual(len(list(self.target.parent.glob('.demo-skill.stage-*'))), 1)
+        self.assertTrue(self.target.with_name('.demo-skill.install-lock').is_dir())
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX dangling symlink fixture')
+    def test_failed_promotion_does_not_replace_dangling_target(self):
+        self.install()
+        (self.source / 'SKILL.md').write_text('v2')
+        rename = os.rename
+        def reappeared(src, dst):
+            if '.stage-' in str(src):
+                self.target.symlink_to(self.base / 'missing-target', target_is_directory=True)
+                raise OSError('injected promotion failure')
+            return rename(src, dst)
+        with patch.object(mod.os, 'rename', side_effect=reappeared):
+            with self.assertRaisesRegex(OSError, 'Recovery required.*target exists'):
+                self.install()
+        self.assertTrue(self.target.is_symlink())
+        self.assertFalse(self.target.exists())
+        self.assertTrue(self.target.with_name('.demo-skill.install-lock').is_dir())
+        self.assertEqual(len(list((self.root.parent / '.nep7une-skill-backups').glob('demo-skill-*'))), 1)
+        self.assertEqual(len(list(self.target.parent.glob('.demo-skill.stage-*'))), 1)
+
     def test_lock_refuses_second_install(self):
         self.install()
         lock = self.target.with_name('.demo-skill.install-lock'); lock.mkdir()

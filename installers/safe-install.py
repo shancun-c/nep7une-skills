@@ -203,6 +203,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
     target.parent.mkdir(parents=True, exist_ok=True)
     stage = None
     backup = None
+    recovery_required = False
     lock.mkdir()  # Exclusive; stale locks require manual inspection, never auto-delete.
     try:
         validate(repo, source, target, root, skill, collection)
@@ -238,18 +239,33 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
         try:
             os.rename(stage, target)
             stage = None
-        except BaseException:
-            if backup is not None and not target.exists():
-                os.rename(backup, target)
+        except BaseException as promotion_error:
+            if backup is not None:
+                # The original has already been moved out of its live path.
+                # Keep the lock and staging evidence unless restoration succeeds.
+                recovery_required = True
+                try:
+                    if os.path.lexists(target):
+                        raise OSError('target exists; refusing automatic restoration')
+                    os.rename(backup, target)
+                except BaseException as rollback_error:
+                    raise OSError(
+                        f'Recovery required: promotion failed ({promotion_error}); '
+                        f'rollback failed ({rollback_error}). Inspect target: {target}; '
+                        f'backup: {backup}; stage: {stage}; lock: {lock}. '
+                        'Do not retry or remove the lock before reviewing recovery state.'
+                    ) from promotion_error
+                recovery_required = False
                 backup = None
             raise
         print(f'Installed: {target}')
         if backup is not None:
             print(f'Previous installation retained at: {backup}')
     finally:
-        if stage is not None:
-            shutil.rmtree(stage)
-        lock.rmdir()
+        if not recovery_required:
+            if stage is not None:
+                shutil.rmtree(stage)
+            lock.rmdir()
 
 
 def main():
