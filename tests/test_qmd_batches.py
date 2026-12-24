@@ -83,6 +83,70 @@ class MockBudgetTests(unittest.TestCase):
         self.assertGreater(observed[0]['max_bytes'], observed[1]['max_bytes'])
 
 
+class MaterializationBudgetTests(unittest.TestCase):
+    setUp = fixtures.GenerationTests.setUp
+
+    def test_join_stops_at_first_unexpected_row_without_fetchall(self):
+        from contextlib import contextmanager, closing
+        import sqlite3
+        from tools.qmd_index_experiment import identity
+        with closing(sqlite3.connect(self.index)) as db, db:
+            digest=db.execute('SELECT hash FROM content').fetchone()[0]
+            db.executemany('INSERT INTO documents VALUES (?,?,?,?,?,1)',
+                           [(i,'synthetic',f'{i}.md','title',digest) for i in range(2,31)])
+        self.m['index']=identity(self.index)
+        original=g.checked_index_snapshot
+        seen=[]
+        class Cursor:
+            def __init__(self, cursor):
+                self.cursor=cursor
+            def __iter__(self):
+                for row in self.cursor:
+                    seen.append(row[0])
+                    yield row
+            def fetchall(self):
+                raise AssertionError('must not materialize complete join')
+        class Connection:
+            def __init__(self, db):
+                self.db=db
+            def execute(self, query):
+                return Cursor(self.db.execute(query))
+        @contextmanager
+        def observed_snapshot(manifest):
+            with original(manifest) as db:
+                yield Connection(db)
+        with patch.object(g,'checked_index_snapshot',observed_snapshot), patch.object(g,'_normalize_rows') as normalize:
+            with self.assertRaisesRegex(ValueError,'indexed source scope mismatch'):
+                g.verify_fts(self.m,Path('unused'))
+            normalize.assert_not_called()
+        self.assertEqual(seen,[1,2])
+
+    def test_second_leg_of_shared_content_join_exceeds_total(self):
+        from contextlib import closing
+        import sqlite3
+        from tools.qmd_index_experiment import identity
+        with closing(sqlite3.connect(self.index)) as db, db:
+            digest,body=db.execute('SELECT hash,doc FROM content').fetchone()
+            title=db.execute('SELECT title FROM documents').fetchone()[0]
+            db.execute('INSERT INTO documents VALUES (2,?,?,?,?,1)',
+                       ('synthetic','b.md',title,digest))
+        self.m['index']=identity(self.index)
+        self.m['sources']['b.md']=digest
+        # One row fits but the repeated body cannot be retained a second time.
+        size=len(json.dumps(['synthetic/a.md',title,body],ensure_ascii=False).encode('utf-8'))
+        with patch.object(g,'NORMALIZER_TOTAL_BYTES',size), patch.object(g,'_normalize_rows') as normalize:
+            with self.assertRaisesRegex(ValueError,'cumulative input budget'):
+                g.verify_fts(self.m,Path('unused'))
+            normalize.assert_not_called()
+
+    def test_raw_row_and_total_budgets_precede_normalization(self):
+        for constant in ('NORMALIZER_MAX_ROWS','NORMALIZER_BATCH_BYTES','NORMALIZER_TOTAL_BYTES'):
+            with self.subTest(constant=constant), patch.object(g,constant,0), patch.object(g,'_normalize_rows') as normalize:
+                with self.assertRaisesRegex(ValueError,'budget'):
+                    g.verify_fts(self.m,Path('unused'))
+                normalize.assert_not_called()
+
+
 @unittest.skipUnless(shutil.which('node'), 'existing Node required')
 class BatchTests(unittest.TestCase):
     setUp = fixtures.GenerationTests.setUp

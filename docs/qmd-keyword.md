@@ -254,6 +254,10 @@ synthetic data, with no real vault access or automatic model download.
 
 The former single-payload 200KB inspection limit is superseded only within this
 synthetic experiment by whole-row batches, each still capped at 200,000 bytes.
+The FTS verifier also checks scope and row/input budgets while consuming the
+SQLite join, before retaining each row in Python. Extra or duplicate rows stop
+verification immediately; stored content and FTS comparisons stream rows. This
+does not cap SQLite internal query memory or the size of one returned DB value.
 Fixed cumulative budgets are 2,000,000 input bytes, 8,000,000 output bytes,
 2,048 rows, 32 processes and 10 seconds shared by normalization invocations.
 Single-row oversize and cumulative preflight violations fail before starting
