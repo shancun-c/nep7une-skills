@@ -104,6 +104,48 @@ class IndexEvidenceTests(unittest.TestCase):
                         self.assertNotIn('not the authorized text', str(error.exception))
                         self.assertEqual(list(state.rglob('manifest.json')), [])
 
+    def test_build_source_budget_refuses_before_staging_or_process(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'notes';root.mkdir()
+            state=Path(tmp)/'private';state.mkdir()
+            command=Path(tmp)/'qmd';command.write_bytes(b'synthetic placeholder')
+            files=['a.md','b.md','c.md']
+            for name in files:
+                (root/name).write_bytes(b'x'*10)
+            args=dict(root=root,files=files,collection='synthetic',command=command,
+                      state_dir=state,synthetic_data_confirmed=True)
+            for key,limit in [('BUILD_MAX_DOCUMENTS',2),('BUILD_MAX_SOURCE_BYTES',41)]:
+                with self.subTest(key=key), patch.object(m,key,limit), patch.object(m,'_bounded_run') as run:
+                    with self.assertRaisesRegex(ValueError,'budget exceeded'):
+                        m.build_synthetic(**args)
+                    run.assert_not_called()
+                    self.assertEqual(list(state.iterdir()),[])
+                    self.assertTrue(all((root/name).read_bytes()==b'x'*10 for name in files))
+
+    def test_join_budget_stops_without_fetchall(self):
+        with closing(sqlite3.connect(':memory:')) as db, db:
+            db.executescript('CREATE TABLE documents(collection,path,hash,active);CREATE TABLE content(hash,doc);')
+            db.execute('INSERT INTO content VALUES (?,?)',('h','body'))
+            db.executemany('INSERT INTO documents VALUES (?,?,?,1)',
+                           [('synthetic',f'{i}.md','h') for i in range(30)])
+            seen=[]
+            class Cursor:
+                def __init__(self,cursor):
+                    self.cursor=cursor
+                def __iter__(self):
+                    for row in self.cursor:
+                        seen.append(row[1])
+                        yield row
+                def fetchall(self):
+                    raise AssertionError('full join materialized')
+            class Connection:
+                def execute(self,query):
+                    return Cursor(db.execute(query))
+            with patch.object(m,'BUILD_MAX_DOCUMENTS',2):
+                with self.assertRaisesRegex(ValueError,'indexed document budget'):
+                    m.inspect_content_scope(Connection(),{'0.md':'body'},'synthetic')
+            self.assertEqual(seen,['0.md','1.md','2.md'])
+
     def test_snapshot_connection_closed_on_success_and_error(self):
         class Tracked(sqlite3.Connection):
             was_closed=False
