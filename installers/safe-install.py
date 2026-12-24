@@ -21,6 +21,10 @@ STATE = {'references/canvas-state.md'}  # Legacy mutable state: preserve on upda
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 
 
+class CleanupError(OSError):
+    """The installation state requires inspection after cleanup failed."""
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -204,6 +208,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
     stage = None
     backup = None
     recovery_required = False
+    promoted = False
     lock.mkdir()  # Exclusive; stale locks require manual inspection, never auto-delete.
     try:
         validate(repo, source, target, root, skill, collection)
@@ -239,6 +244,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
         try:
             os.rename(stage, target)
             stage = None
+            promoted = True
         except BaseException as promotion_error:
             if backup is not None:
                 # The original has already been moved out of its live path.
@@ -258,14 +264,26 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
                 recovery_required = False
                 backup = None
             raise
-        print(f'Installed: {target}')
-        if backup is not None:
-            print(f'Previous installation retained at: {backup}')
     finally:
         if not recovery_required:
-            if stage is not None:
-                shutil.rmtree(stage)
-            lock.rmdir()
+            primary = sys.exc_info()[1]
+            try:
+                if stage is not None:
+                    shutil.rmtree(stage)
+                lock.rmdir()
+            except OSError as cleanup_error:
+                # Keep the lock if stage deletion fails. A successful swap
+                # must be distinguished from a refused, uncommitted update.
+                outcome = 'Installation promoted' if promoted else 'No installation promoted'
+                original = f'; original error ({primary})' if primary is not None else ''
+                raise CleanupError(
+                    f'{outcome}; cleanup failed ({cleanup_error}){original}. '
+                    f'Inspect target: {target}; backup: {backup}; stage: {stage}; lock: {lock}. '
+                    'Do not retry or remove the lock before reviewing recovery state.'
+                ) from (primary if primary is not None else cleanup_error)
+    print(f'Installed: {target}')
+    if backup is not None:
+        print(f'Previous installation retained at: {backup}')
 
 
 def main():
@@ -282,6 +300,9 @@ def main():
     args = p.parse_args()
     try:
         install(**vars(args))
+    except CleanupError as e:
+        print(f'Installation cleanup incomplete: {e}', file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f'Installation refused: {e}', file=sys.stderr)
         return 1

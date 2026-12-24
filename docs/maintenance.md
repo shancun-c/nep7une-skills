@@ -79,6 +79,10 @@ remaining evidence and lock in place, exits nonzero, and does not overwrite a
 reappeared target. Inspect the reported paths before any recovery or retry.
 An ordinary promotion failure with successful restoration retains the prior
 behavior: remove the temporary stage and release the installer lock.
+If stage or lock cleanup itself fails, the diagnostic retains the original
+failure (if any), identifies whether promotion took place, and lists recovery
+paths. A failed stage cleanup deliberately retains the lock; a failed lock
+cleanup after promotion does not claim that the old installation is active.
 
 Inspect the recorded backup and compare its manifest/content with the intended
 previous version. Restore a reviewed previous directory only after isolating the
