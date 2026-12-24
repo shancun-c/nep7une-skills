@@ -64,6 +64,11 @@ the copy against the manifest digest, then opens this private copy using
 mode=ro&immutable=1. No unbound WAL can be merged into the inspected view. Any
 -wal, -shm or -journal entry (including zero-byte entries and symlinks) causes
 rejection before and after copying/inspection. Main file identity is rechecked.
+Index hashing and snapshot copying use regular-file descriptor checks and
+nonblocking/no-follow open flags where supported, so a substituted POSIX FIFO
+does not wait for a writer. These checks do not exclude concurrent parent-path
+changes or grant live-index writer exclusion.
+
 The 64 MiB ceiling applies before and during every index identity hash, not only
 when copying into SQLite. Identity checks reject observed non-regular files
 before opening them, compare the opened descriptor with the pre-open metadata,
