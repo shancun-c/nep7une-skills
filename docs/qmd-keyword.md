@@ -359,3 +359,15 @@ negative. This repository's public adapter cannot establish those index facts:
 QMD execution remains disabled even with `enabled=True`. Do not enable internal
 experiment functions or invent an update command to turn this exercise into a
 real-vault workflow. No result here certifies QMD recall, refresh, or host behavior.
+
+
+## Bound metadata to the captured bytes
+
+The synthetic manifest, attestation, active pointer and sealed config capture
+use regular-file descriptors, a 16 MiB limit, and hashes of the bytes actually
+parsed or copied. JSON objects with duplicate keys are rejected. Expected
+identities are checked against the exact captured bytes; selection stores the
+attestation stamp that verification actually consumed. A file replaced by a
+FIFO between identity and capture is refused without waiting for a writer
+where nonblocking file flags are available. This is not a signed trust root,
+filesystem writer lock, or production-vault enablement.
