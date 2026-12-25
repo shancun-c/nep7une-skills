@@ -278,8 +278,15 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
         if target.exists():
             backup_root = check_backup_root(root, target)
             backup_root.mkdir(parents=True, exist_ok=True)
-            backup = backup_root / (skill + '-' + uuid.uuid4().hex)
-            os.rename(target, backup)
+            candidate = backup_root / (skill + '-' + uuid.uuid4().hex)
+            try:
+                os.rename(target, candidate)
+            except OSError as error:
+                raise OSError(
+                    f'Backup rename failed; original installation not moved: {target}; '
+                    f'attempted backup: {candidate}; OS error: {error}'
+                ) from error
+            backup = candidate  # Record a completed backup move, not a proposed path.
         try:
             os.rename(stage, target)
             stage = None
@@ -302,6 +309,14 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
                     ) from promotion_error
                 recovery_required = False
                 backup = None
+                outcome = 'Update promotion failed; original installation restored'
+            else:
+                outcome = 'Fresh installation promotion failed; no installation promoted'
+            if isinstance(promotion_error, OSError):
+                raise OSError(
+                    f'{outcome}: {target}; attempted stage: {stage}; '
+                    f'OS error: {promotion_error}'
+                ) from promotion_error
             raise
     finally:
         if not recovery_required:

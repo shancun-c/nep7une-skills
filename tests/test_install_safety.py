@@ -573,6 +573,53 @@ class InstallSafety(unittest.TestCase):
             with self.assertRaises(OSError): self.install()
         self.assertEqual(before, mod.snapshot(self.target))
 
+    def test_rename_failure_cli_reports_phase_and_restoration(self):
+        rename = os.rename
+        lock = self.target.with_name('.demo-skill.install-lock')
+        args = ['safe-install.py', '--repo', str(self.repo), '--source', str(self.source),
+                '--target', str(self.target), '--root', str(self.root),
+                '--skill', 'demo-skill', '--collection', 'collection']
+        for phase, expected in (
+                ('fresh', 'Fresh installation promotion failed; no installation promoted'),
+                ('backup', 'Backup rename failed; original installation not moved'),
+                ('update', 'Update promotion failed; original installation restored')):
+            with self.subTest(phase=phase):
+                if phase == 'backup':
+                    self.install()
+                    (self.target / 'notes.txt').write_text('local')
+                    (self.source / 'SKILL.md').write_text('v2')
+                before = mod.snapshot(self.target)
+                def fail(src, dst):
+                    is_stage = '.stage-' in Path(src).name
+                    is_backup = Path(src) == self.target
+                    if (phase == 'backup' and is_backup or
+                            phase != 'backup' and is_stage):
+                        raise PermissionError(13, 'injected access denied', str(src))
+                    return rename(src, dst)
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr), patch.object(sys, 'argv', args), \
+                        patch.object(mod.os, 'rename', side_effect=fail):
+                    self.assertEqual(mod.main(), 1)
+                message = stderr.getvalue()
+                self.assertIn(expected, message)
+                self.assertIn('injected access denied', message)
+                self.assertIn(str(self.target), message)
+                self.assertEqual(mod.snapshot(self.target), before)
+                self.assertFalse(lock.exists())
+                self.assertFalse(list(self.target.parent.glob('.demo-skill.stage-*')))
+
+    def test_failed_backup_rename_cleanup_does_not_report_phantom_backup(self):
+        self.install()
+        (self.source / 'SKILL.md').write_text('v2')
+        before = mod.snapshot(self.target)
+        with patch.object(mod.os, 'rename', side_effect=OSError('injected backup failure')), \
+                patch.object(mod.shutil, 'rmtree', side_effect=OSError('injected cleanup failure')):
+            with self.assertRaisesRegex(mod.CleanupError, 'Backup rename failed.*backup: None') as error:
+                self.install()
+        self.assertIn('injected backup failure', str(error.exception))
+        self.assertEqual(mod.snapshot(self.target), before)
+        self.assertFalse(list((self.root.parent / '.nep7une-skill-backups').glob('demo-skill-*')))
+
     def test_concurrent_edit_detected_before_swap(self):
         self.install()
         (self.source / 'SKILL.md').write_text('v2')
