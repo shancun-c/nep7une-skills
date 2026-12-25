@@ -89,6 +89,54 @@ def identity(path, *, max_bytes=None):
     return {'path': str(path.resolve()), 'stat': list(fields(after)), 'sha256': digest.hexdigest()}
 
 
+# Includes JSON escaping of explicitly scoped filenames; not an OS memory bound.
+METADATA_MAX_BYTES = 16 * 1024 * 1024
+
+
+def metadata_identity(path):
+    return identity(path, max_bytes=METADATA_MAX_BYTES)
+
+
+def capture_metadata(path, *, expected=None, label='metadata'):
+    """Bind bounded, regular-file bytes actually consumed to their identity.
+
+    Identity checks alone followed by a pathname read can block on a newly
+    substituted FIFO, or parse bytes not represented by the checked digest.
+    This is not writer exclusion or authentication against a rewritten stamp.
+    """
+    stamp = metadata_identity(path)
+    if expected is not None and stamp != expected:
+        raise ValueError(label+' replaced or changed')
+    with open_regular(path) as (source, opened):
+        if opened.st_size > METADATA_MAX_BYTES:
+            raise ValueError(label+' byte budget exceeded')
+        raw = source.read(METADATA_MAX_BYTES+1)
+    if len(raw) > METADATA_MAX_BYTES:
+        raise ValueError(label+' byte budget exceeded')
+    if (len(raw) != stamp['stat'][2] or hashlib.sha256(raw).hexdigest() != stamp['sha256']
+            or metadata_identity(path) != stamp):
+        raise ValueError(label+' changed while capturing')
+    return stamp, raw
+
+
+def load_metadata(path, *, expected=None, label='metadata'):
+    stamp, raw = capture_metadata(path, expected=expected, label=label)
+    def unique_pairs(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(label+' duplicate JSON key')
+            obj[key] = value
+        return obj
+    try:
+        value = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs)
+    except RecursionError as error:
+        raise ValueError(label+' nesting exceeds supported depth') from error
+    if not isinstance(value, dict):
+        raise ValueError(label+' must be a JSON object')
+    return stamp, value
+
+
 def index_identity(path):
     """Apply the synthetic SQLite size ceiling before and during every hash."""
     return identity(path, max_bytes=INDEX_MAX_BYTES)
@@ -200,7 +248,7 @@ def build_synthetic(*, root, files, collection, command, state_dir,
     manifest={'schema':1,'generation':generation,'root':str(root),'staging_root':str(stage),
         'collection':collection,'qmd_version':version,'executable':executable,
         'sources':{n:_hash(t) for n,t in before.items()},'index':index_identity(index),
-        'config':identity(work/'config'/'index.yml'),
+        'config':metadata_identity(work/'config'/'index.yml'),
         'status':'content-verified-experimental-NOT-search-ready',
         'unverified':['FTS normalized body/token equivalence','dependency tree identity','atomic source filesystem snapshot']}
     temp=work/'manifest.tmp'
@@ -210,15 +258,15 @@ def build_synthetic(*, root, files, collection, command, state_dir,
     return work/'manifest.json'
 
 
-def verify_unchanged(manifest_path):
+def verify_unchanged(manifest_path, *, expected=None):
     """Detect changes against one trusted manifest; does not authenticate a malicious manifest."""
     p=Path(manifest_path)
-    m=json.loads(p.read_text(encoding='utf-8'))
+    _, m=load_metadata(p, expected=expected, label='manifest')
     if m['status']!='content-verified-experimental-NOT-search-ready':
         raise ValueError('unsupported acceptance status')
     reject_sidecars(m['index']['path'])
     for key in ['index','config','executable']:
-        inspect = index_identity if key == 'index' else identity
+        inspect = {'index': index_identity, 'config': metadata_identity, 'executable': identity}[key]
         if inspect(m[key]['path']) != m[key]:
             raise ValueError(key+' replaced or changed')
     if {n:_hash(_read(Path(m['root']),n)) for n in m['sources']} != m['sources']:

@@ -8,7 +8,9 @@ import sqlite3
 import tempfile
 import time
 from contextlib import closing
-from .qmd_index_experiment import identity, index_identity, verify_unchanged, reject_sidecars, checked_index_snapshot
+from .qmd_index_experiment import (identity, index_identity, verify_unchanged, reject_sidecars,
+                                   checked_index_snapshot, metadata_identity, capture_metadata,
+                                   load_metadata)
 from .qmd_keyword import _bounded_run, _read, _hash, _is_within
 
 # Matches the pinned 2.8.3 normalization contract, using JS Unicode Script
@@ -172,17 +174,16 @@ def atomic_json(path,data):
 def attest(manifest_path, *, runtime_root):
     """Create evidence only. Does not select a generation or enable public search."""
     p=Path(manifest_path).resolve(strict=True)
-    original=identity(p)
-    m=json.loads(p.read_text(encoding='utf-8'))
-    verify_unchanged(p)
+    original,m=load_metadata(p,label='manifest')
+    verify_unchanged(p,expected=original)
     runtime=runtime_digest(runtime_root)
     if not _is_within(Path(m['executable']['path']), Path(runtime['root'])):
         raise ValueError('QMD executable outside bound runtime')
     node=Path(shutil.which('node') or '').resolve(strict=True)
     node_id=identity(node)
     verify_fts(m,node)
-    verify_unchanged(p)
-    if identity(p)!=original or runtime_digest(runtime_root)!=runtime or identity(node)!=node_id:
+    verify_unchanged(p,expected=original)
+    if metadata_identity(p)!=original or runtime_digest(runtime_root)!=runtime or identity(node)!=node_id:
         raise ValueError('verification inputs changed')
     att={'schema':1,'status':'verified-synthetic-generation-only','generation':m['generation'],
          'manifest':original,'root':m['root'],'collection':m['collection'],
@@ -191,24 +192,26 @@ def attest(manifest_path, *, runtime_root):
     return result
 
 
-def validate_attestation(path, *, root, collection):
+def _validate_attestation(path, *, root, collection, expected=None):
     p=Path(path)
-    stamp=identity(p)
-    a=json.loads(p.read_text(encoding='utf-8'))
+    stamp,a=load_metadata(p,expected=expected,label='attestation')
     if a['status']!='verified-synthetic-generation-only' or a['root']!=str(Path(root).resolve(strict=True)) or a['collection']!=collection:
         raise ValueError('generation scope mismatch')
     if a['normalizer_sha256']!=hashlib.sha256(NORMALIZER.encode()).hexdigest():raise ValueError('normalizer changed')
-    if identity(a['manifest']['path'])!=a['manifest']:raise ValueError('manifest replaced')
-    m=json.loads(Path(a['manifest']['path']).read_text(encoding='utf-8'))
+    _,m=load_metadata(a['manifest']['path'],expected=a['manifest'],label='manifest')
     if a['generation']!=m['generation'] or a['root']!=m['root'] or a['collection']!=m['collection']:
         raise ValueError('manifest binding mismatch')
-    verify_unchanged(a['manifest']['path'])
+    verify_unchanged(a['manifest']['path'],expected=a['manifest'])
     if identity(a['node']['path'])!=a['node'] or runtime_digest(a['runtime']['root'])!=a['runtime']:
         raise ValueError('runtime changed')
     verify_fts(m,Path(a['node']['path']))
-    verify_unchanged(a['manifest']['path'])
-    if identity(p)!=stamp:raise ValueError('attestation changed during verification')
-    return a
+    verify_unchanged(a['manifest']['path'],expected=a['manifest'])
+    if metadata_identity(p)!=stamp:raise ValueError('attestation changed during verification')
+    return stamp,a
+
+
+def validate_attestation(path, *, root, collection):
+    return _validate_attestation(path,root=root,collection=collection)[1]
 
 
 def activate_synthetic(attestation, *, state_dir, root, collection):
@@ -216,22 +219,23 @@ def activate_synthetic(attestation, *, state_dir, root, collection):
     state=Path(state_dir).resolve(strict=True);p=Path(attestation).resolve(strict=True)
     if not _is_within(p, state) or _is_within(state, Path(root).resolve(strict=True)):
         raise ValueError('generation outside private state')
-    a=validate_attestation(p,root=root,collection=collection)
-    pointer={'schema':1,'generation':a['generation'],'attestation':identity(p),'root':a['root'],'collection':collection}
+    stamp,a=_validate_attestation(p,root=root,collection=collection)
+    if metadata_identity(p)!=stamp:raise ValueError('attestation changed before selection')
+    pointer={'schema':1,'generation':a['generation'],'attestation':stamp,'root':a['root'],'collection':collection}
     atomic_json(state/'active-synthetic.json',pointer)
     return pointer['generation']
 
 
-def verify_active(*,state_dir,root,collection,expected_generation):
+def verify_active(*,state_dir,root,collection,expected_generation,_expected_pointer=None):
     state=Path(state_dir).resolve(strict=True);p=state/'active-synthetic.json'
-    stamp=identity(p);pointer=json.loads(p.read_text(encoding='utf-8'))
+    stamp,pointer=load_metadata(p,expected=_expected_pointer,label='active pointer')
     if pointer['generation']!=expected_generation:raise ValueError('active generation switched')
     ap=Path(pointer['attestation']['path'])
-    if not _is_within(ap, state) or identity(ap)!=pointer['attestation']:raise ValueError('active attestation changed')
-    a=validate_attestation(ap,root=root,collection=collection)
+    if not _is_within(ap, state):raise ValueError('active attestation changed')
+    _,a=_validate_attestation(ap,root=root,collection=collection,expected=pointer['attestation'])
     if pointer['root']!=a['root'] or pointer['collection']!=a['collection'] or pointer['generation']!=a['generation']:
         raise ValueError('pointer binding mismatch')
-    if identity(p)!=stamp:raise ValueError('active pointer changed during verification')
+    if metadata_identity(p)!=stamp:raise ValueError('active pointer changed during verification')
     return a
 
 
@@ -256,13 +260,13 @@ def search_sealed_synthetic(query, *, state_dir, root, collection, expected_gene
     root=Path(root).resolve(strict=True)
     state=Path(state_dir).resolve(strict=True)
     pointer_path=state/'active-synthetic.json'
-    pointer_stamp=identity(pointer_path)
-    a=verify_active(state_dir=state,root=root,collection=collection,expected_generation=expected_generation)
-    if identity(pointer_path)!=pointer_stamp:raise ValueError('generation changed before capture')
-    ap=Path(json.loads(pointer_path.read_text(encoding='utf-8'))['attestation']['path'])
-    astamp=identity(ap)
-    mp=Path(a['manifest']['path']);m=json.loads(mp.read_text(encoding='utf-8'))
-    if identity(mp)!=a['manifest']:raise ValueError('manifest changed before capture')
+    pointer_stamp,pointer=load_metadata(pointer_path,label='active pointer')
+    a=verify_active(state_dir=state,root=root,collection=collection,expected_generation=expected_generation,
+                    _expected_pointer=pointer_stamp)
+    if metadata_identity(pointer_path)!=pointer_stamp:raise ValueError('generation changed before capture')
+    astamp=pointer['attestation'];ap=Path(astamp['path'])
+    mp=Path(a['manifest']['path'])
+    _,m=load_metadata(mp,expected=a['manifest'],label='manifest')
     with tempfile.TemporaryDirectory(prefix='sealed-query-',dir=state) as tmp:
         work=Path(tmp);(work/'config').mkdir(mode=0o700);(work/'cache').mkdir(mode=0o700)
         index=work/'index.sqlite'
@@ -272,10 +276,7 @@ def search_sealed_synthetic(query, *, state_dir, root, collection, expected_gene
                 source.backup(dest)
                 dest.execute('PRAGMA journal_mode=DELETE')
         config=Path(m['config']['path'])
-        if identity(config)!=m['config']:raise ValueError('config changed before capture')
-        raw=config.read_bytes()
-        if hashlib.sha256(raw).hexdigest()!=m['config']['sha256'] or identity(config)!=m['config']:
-            raise ValueError('config changed while capturing')
+        _,raw=capture_metadata(config,expected=m['config'],label='config')
         (work/'config'/'index.yml').write_bytes(raw)
         sealed=dict(m,index=index_identity(index))
         verify_fts(sealed,Path(a['node']['path']))
@@ -293,7 +294,7 @@ def search_sealed_synthetic(query, *, state_dir, root, collection, expected_gene
         verify_fts(sealed,Path(a['node']['path']))
         if {n:_hash(_read(Path(root),n)) for n in m['sources']}!=m['sources']:
             raise ValueError('original source changed during sealed query')
-        if identity(pointer_path)!=pointer_stamp or identity(ap)!=astamp or identity(mp)!=a['manifest']:
+        if metadata_identity(pointer_path)!=pointer_stamp or metadata_identity(ap)!=astamp or metadata_identity(mp)!=a['manifest']:
             raise ValueError('generation selection/evidence changed during sealed query')
         if runtime_digest(a['runtime']['root'])!=a['runtime'] or identity(a['node']['path'])!=a['node']:
             raise ValueError('runtime changed during sealed query')
