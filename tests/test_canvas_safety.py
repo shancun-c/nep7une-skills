@@ -175,8 +175,83 @@ class CanvasSafetyTests(unittest.TestCase):
         backups = list(self.path.parent.glob("*.backup-*"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), self.original)
+        self.assertEqual(Path(result["backup"]), backups[0])
         self.assertFalse(list(self.path.parent.glob(".*.repair-*")))
         self.assertFalse(list(self.path.parent.glob("*.repair.lock")))
+
+    def test_write_wrapper_failure_closes_descriptor_and_classifies_backup(self):
+        real_mkstemp, real_fdopen = safety.tempfile.mkstemp, safety.os.fdopen
+        for fail_at in ("backup", "temporary"):
+            with self.subTest(fail_at=fail_at):
+                created = {}
+                def create(*args, **kwargs):
+                    fd, name = real_mkstemp(*args, **kwargs)
+                    created[fd] = name
+                    return fd, name
+                def wrap(fd, mode, *args, **kwargs):
+                    if mode == "wb" and fd in created:
+                        name = Path(created[fd]).name
+                        if (".backup-" in name) == (fail_at == "backup"):
+                            raise OSError("injected write wrapper failure")
+                    return real_fdopen(fd, mode, *args, **kwargs)
+                try:
+                    with patch.object(safety.tempfile, "mkstemp", side_effect=create), \
+                            patch.object(safety.os, "fdopen", side_effect=wrap):
+                        result = fixer.fix_and_verify(self.path)
+                    self.assertFalse(result["saved"])
+                    self.assertIn("injected write wrapper failure", " ".join(result["errors"]))
+                    self.assertEqual(self.path.read_bytes(), self.original)
+                    for fd in created:
+                        with self.assertRaises(OSError):
+                            os.fstat(fd)
+                    if fail_at == "backup":
+                        self.assertNotIn("backup", result)
+                        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+                    else:
+                        self.assertEqual(Path(result["backup"]).read_bytes(), self.original)
+                        self.assertFalse(list(self.path.parent.glob(".*.repair-*")))
+                finally:
+                    # Safely release test-owned descriptors even on the old
+                    # implementation that leaks them after wrapper failure.
+                    for fd in created:
+                        try:
+                            os.fstat(fd)
+                        except OSError:
+                            continue
+                        os.close(fd)
+                    for name in created.values():
+                        Path(name).unlink(missing_ok=True)
+
+    def test_backup_sync_failure_leaves_no_misleading_backup(self):
+        with patch.object(safety.os, "fsync", side_effect=OSError("backup sync failed")):
+            result = fixer.fix_and_verify(self.path)
+        self.assertFalse(result["saved"])
+        self.assertIn("backup sync failed", " ".join(result["errors"]))
+        self.assertNotIn("backup", result)
+        self.assertEqual(self.path.read_bytes(), self.original)
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_incomplete_backup_cleanup_failure_reports_path_not_recovery_copy(self):
+        unlink = safety.os.unlink
+        def fail_backup(path, *args, **kwargs):
+            if ".backup-" in Path(path).name:
+                raise OSError("backup cleanup blocked")
+            return unlink(path, *args, **kwargs)
+        with patch.object(safety.os, "fsync", side_effect=OSError("backup sync failed")), \
+                patch.object(safety.os, "unlink", side_effect=fail_backup):
+            result = fixer.fix_and_verify(self.path)
+        self.assertFalse(result["saved"])
+        self.assertNotIn("backup", result)
+        self.assertEqual(self.path.read_bytes(), self.original)
+        backups = list(self.path.parent.glob("*.backup-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertFalse(list(self.path.parent.glob("*.repair.lock")))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(fixer.print_report(result), 1)
+        self.assertIn("backup sync failed", output.getvalue())
+        self.assertIn("incomplete backup cleanup failed", output.getvalue())
+        self.assertIn(str(backups[0]), output.getvalue())
+        self.assertNotIn("Original-byte backup:", output.getvalue())
 
     def test_temp_cleanup_failure_does_not_hide_replace_error_or_skip_unlock(self):
         unlink = safety.os.unlink
