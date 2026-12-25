@@ -47,6 +47,16 @@ The reader compares path and descriptor identities before returning content and
 rejects symlinks/reparse points. These are bounded snapshot checks, not a lock or
 an isolation guarantee against a malicious concurrent filesystem writer.
 
+## Installer rename failure diagnostics
+
+The safety suite distinguishes synthetic access-denied failures during fresh
+promotion, moving the previous installation to backup, and update promotion
+with successful restoration. It checks the CLI status, original bytes and
+cleanup; a failed backup move must not be reported as a completed backup.
+Inspect the named phase and original OS error; a permission error alone does
+not identify a locking process or antivirus product. Failed rollback or
+cleanup still requires manual recovery using the reported paths and lock.
+
 ## Installer path-entry checks
 
 `test_install_reparse.py` verifies conservative rejection of Windows reparse
