@@ -163,3 +163,13 @@ For comprehensive color fixes (stale yellows, edge colors, group verification), 
 - **Don't hand-edit JSON.** Even minor whitespace changes can break Obsidian's canvas parser. Always go through `json.load` → modify → `json.dump`.
 - **Don't forget to re-sort nodes.** Groups must come before text nodes in the `nodes` array. After layout: `canvas['nodes'] = group_nodes + text_nodes`.
 - **Don't skip overlap verification.** A single missed overlap creates visual chaos in Obsidian.
+
+
+### Repair write failures
+
+If a repair cannot replace the original, its report identifies a completed
+original-byte backup when one exists. An incomplete backup is removed; if that
+cleanup fails, the report identifies its path as incomplete instead of
+advertising it as a recovery copy. Do not retry until the original and any
+reported recovery files have been checked. These safeguards do not replace
+closing editors and pausing sync.

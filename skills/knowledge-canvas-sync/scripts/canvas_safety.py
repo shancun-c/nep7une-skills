@@ -16,12 +16,16 @@ class CanvasError(ValueError):
     pass
 
 
-class CanvasCleanupError(CanvasError):
-    """A cleanup failure must not hide whether replacement already committed."""
+class CanvasSaveError(CanvasError):
+    """Report a failed write along with any completed original-byte backup."""
     def __init__(self, message, saved, backup):
         super().__init__(message)
         self.saved = saved
         self.backup = backup
+
+
+class CanvasCleanupError(CanvasSaveError):
+    """A cleanup failure must not hide whether replacement already committed."""
 
 
 MAX_JSON_DEPTH = 64
@@ -259,11 +263,25 @@ def encode_canvas(canvas):
     return bytes(data)
 
 
+def write_synced(fd, data):
+    """Own the mkstemp descriptor even if construction of its wrapper fails."""
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as handle:
+            if handle.write(data) != len(data):
+                raise OSError("Incomplete canvas file write")
+            handle.flush()
+            os.fsync(handle.fileno())
+    finally:
+        os.close(fd)
+
+
 def save_canvas(canvas, path, original, original_stat):
     """Back up original bytes, then replace atomically; return backup filename.
 
     A sidecar lock serializes this tool only. Editors/cloud sync do not honor it.
-    A retained backup is intentional even if replacement fails.
+    A completed backup is retained and reported even if replacement fails.
+    An incomplete backup is removed, or explicitly reported as incomplete if
+    its cleanup fails.
     """
     errors = validate(canvas)
     if errors:
@@ -278,16 +296,10 @@ def save_canvas(canvas, path, original, original_stat):
         os.close(lock_fd)
         assert_unchanged(path, original, original_stat)
         backup_fd, backup_name = tempfile.mkstemp(prefix=path.name + ".backup-", dir=path.parent)
-        with os.fdopen(backup_fd, "wb") as handle:
-            handle.write(original)
-            handle.flush()
-            os.fsync(handle.fileno())
+        write_synced(backup_fd, original)
         backup_ready = True
         fd, temp_name = tempfile.mkstemp(prefix="." + path.name + ".repair-", dir=path.parent)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(encoded)
-            handle.flush()
-            os.fsync(handle.fileno())
+        write_synced(fd, encoded)
         os.chmod(temp_name, stat.S_IMODE(original_stat.st_mode))
         assert_unchanged(path, original, original_stat)
         os.replace(temp_name, path)
@@ -296,16 +308,19 @@ def save_canvas(canvas, path, original, original_stat):
         return backup_name
     except BaseException as exc:
         primary = exc
+        if backup_ready and isinstance(exc, (OSError, ValueError)):
+            raise CanvasSaveError(str(exc), saved, backup_name) from exc
         raise
     finally:
         cleanup_errors = []
-        for label, entry in (("temporary file", temp_name), ("repair lock", lock)):
+        for label, entry in (("incomplete backup", None if backup_ready else backup_name),
+                             ("temporary file", temp_name), ("repair lock", lock)):
             if entry is None:
                 continue
             try:
                 os.unlink(entry)
             except OSError as exc:
-                cleanup_errors.append(f"{label} cleanup failed ({exc})")
+                cleanup_errors.append(f"{label} cleanup failed: {entry} ({exc})")
         if cleanup_errors and (primary is None or isinstance(primary, Exception)):
             message = "; ".join(cleanup_errors)
             if primary is not None:
