@@ -19,6 +19,8 @@ except ImportError:
 
 
 INDEX_MAX_BYTES = 64 * 1024 * 1024
+BUILD_MAX_DOCUMENTS = 2048
+BUILD_MAX_SOURCE_BYTES = 2_000_000
 
 
 def require_regular(info):
@@ -175,6 +177,49 @@ def checked_index_snapshot(manifest):
     if index_identity(index)!=manifest['index']:raise ValueError('index changed during verification')
 
 
+def inspect_content_scope(db, before, collection):
+    """Bound rows before retaining names; count ordinary small coverage gaps."""
+    observed, changed = set(), set()
+    count = unexpected = duplicate = 0
+    for col,name,body in db.execute('SELECT d.collection,d.path,c.doc FROM documents d JOIN content c ON d.hash=c.hash WHERE d.active=1'):
+        count+=1
+        if count>BUILD_MAX_DOCUMENTS:
+            raise ValueError('synthetic indexed document budget exceeded')
+        if col!=collection:
+            unexpected+=1
+            continue
+        if name not in before:
+            unexpected+=1
+        if name in observed:
+            duplicate+=1
+        observed.add(name)
+        if name in before and before[name]!=body:
+            changed.add(name)
+    missing=len(before.keys()-observed)
+    if missing or unexpected or changed or duplicate or count!=len(before):
+        # No paths or text are returned from the index audit.
+        raise ValueError('actual indexed content differs from authorized snapshot '
+                         f'(missing={missing}, unexpected={unexpected}, '
+                         f'changed={len(changed)}, duplicate={duplicate})')
+    expected_content=set(before.values())
+    stored=set()
+    for i,(body,) in enumerate(db.execute('SELECT doc FROM content'),1):
+        if i>BUILD_MAX_DOCUMENTS:
+            raise ValueError('synthetic stored content budget exceeded')
+        if body not in expected_content:
+            raise ValueError('unexpected stored content')
+        stored.add(body)
+    if stored!=expected_content:
+        raise ValueError('unexpected stored content')
+    remaining={collection+'/'+name for name in before}
+    for (path,) in db.execute('SELECT filepath FROM documents_fts'):
+        if path not in remaining:
+            raise ValueError('unexpected FTS scope (non-ASCII names unsupported in this prototype)')
+        remaining.remove(path)
+    if remaining:
+        raise ValueError('unexpected FTS scope (non-ASCII names unsupported in this prototype)')
+
+
 def build_synthetic(*, root, files, collection, command, state_dir,
                     synthetic_data_confirmed=False):
     """Explicit developer harness only, fail closed unless synthetic scope confirmed.
@@ -191,11 +236,19 @@ def build_synthetic(*, root, files, collection, command, state_dir,
     state = Path(state_dir).resolve(strict=True)
     if _is_within(state, root):
         raise ValueError('state must be outside source root')
+    if len(files)>BUILD_MAX_DOCUMENTS:
+        raise ValueError('synthetic build document budget exceeded')
     if len(files) != len(set(files)) or not files:
         raise ValueError('nonempty unique allowlist required')
-    before = {name: _read(root,name) for name in files}
-    if any(not name.endswith('.md') for name in files):
-        raise ValueError('only explicit Markdown fixtures supported')
+    before, total = {}, 0
+    for name in files:
+        if not name.endswith('.md'):
+            raise ValueError('only explicit Markdown fixtures supported')
+        text=_read(root,name)
+        total+=len(name.encode('utf-8'))+len(text.encode('utf-8'))
+        if total>BUILD_MAX_SOURCE_BYTES:
+            raise ValueError('synthetic build cumulative source byte budget exceeded')
+        before[name]=text
     generation = uuid.uuid4().hex
     work = Path(tempfile.mkdtemp(prefix='generation-'+generation+'-',dir=state))
     stage = work/'source';stage.mkdir(mode=0o700)
@@ -218,29 +271,10 @@ def build_synthetic(*, root, files, collection, command, state_dir,
         db.execute('BEGIN')
         if db.execute('PRAGMA integrity_check').fetchone()!=('ok',):
             raise ValueError('SQLite integrity failure')
-        cols=db.execute('SELECT name,path,pattern,update_command FROM store_collections').fetchall()
-        if cols != [(collection,str(stage),'**/*.md',None)]:
+        cols=iter(db.execute('SELECT name,path,pattern,update_command FROM store_collections'))
+        if next(cols,None)!=(collection,str(stage),'**/*.md',None) or next(cols,None) is not None:
             raise ValueError('collection scope/config mismatch')
-        rows=db.execute('SELECT d.collection,d.path,c.doc FROM documents d JOIN content c ON d.hash=c.hash WHERE d.active=1').fetchall()
-        observed={name:doc for col,name,doc in rows if col==collection}
-        if len(rows)!=len(before) or observed!=before:
-            scoped_rows = [(name, doc) for col, name, doc in rows if col == collection]
-            missing = len(before.keys() - observed.keys())
-            unexpected = sum(col != collection or name not in before for col, name, _ in rows)
-            changed = len({name for name, doc in scoped_rows
-                           if name in before and before[name] != doc})
-            duplicate = len(scoped_rows) - len(observed)
-            # Counts distinguish incomplete coverage from drift without logging paths or text.
-            raise ValueError('actual indexed content differs from authorized snapshot '
-                             f'(missing={missing}, unexpected={unexpected}, '
-                             f'changed={changed}, duplicate={duplicate})')
-        all_content={r[0] for r in db.execute('SELECT doc FROM content')}
-        if all_content!=set(before.values()):
-            raise ValueError('unexpected stored content')
-        fts_paths=[r[0] for r in db.execute('SELECT filepath FROM documents_fts')]
-        # Exact FTS body/token equivalence is intentionally NOT claimed.
-        if sorted(fts_paths)!=sorted(collection+'/'+n for n in files):
-            raise ValueError('unexpected FTS scope (non-ASCII names unsupported in this prototype)')
+        inspect_content_scope(db, before, collection)
     if identity(command)!=executable:
         raise ValueError('executable changed')
     # Closed-QMD experimental generations must have no live/journal sidecars.

@@ -258,6 +258,12 @@ The FTS verifier also checks scope and row/input budgets while consuming the
 SQLite join, before retaining each row in Python. Extra or duplicate rows stop
 verification immediately; stored content and FTS comparisons stream rows. This
 does not cap SQLite internal query memory or the size of one returned DB value.
+The experimental builder also enforces 2,048 explicit source documents and
+2,000,000 cumulative UTF-8 pathname plus content bytes before creating staging
+or calling QMD. Its SQLite inspection streams document/content/FTS scope rows,
+and refuses an excessive document or content count rather than expanding all
+joined bodies in Python. These are fixture budgets, not SQLite internal memory
+or runtime guarantees.
 Fixed cumulative budgets are 2,000,000 input bytes, 8,000,000 output bytes,
 2,048 rows, 32 processes and 10 seconds shared by normalization invocations.
 Single-row oversize and cumulative preflight violations fail before starting
