@@ -13,14 +13,16 @@ import tempfile
 import uuid
 from contextlib import contextmanager, closing
 try:
-    from .qmd_keyword import _read, _hash, _bounded_run, _is_within
+    from .qmd_keyword import (_read, _hash, _bounded_run, _is_within,
+                              EXPERIMENT_MAX_DOCUMENTS, EXPERIMENT_MAX_SOURCE_BYTES)
 except ImportError:
-    from qmd_keyword import _read, _hash, _bounded_run, _is_within
+    from qmd_keyword import (_read, _hash, _bounded_run, _is_within,
+                             EXPERIMENT_MAX_DOCUMENTS, EXPERIMENT_MAX_SOURCE_BYTES)
 
 
 INDEX_MAX_BYTES = 64 * 1024 * 1024
-BUILD_MAX_DOCUMENTS = 2048
-BUILD_MAX_SOURCE_BYTES = 2_000_000
+BUILD_MAX_DOCUMENTS = EXPERIMENT_MAX_DOCUMENTS
+BUILD_MAX_SOURCE_BYTES = EXPERIMENT_MAX_SOURCE_BYTES
 
 
 def require_regular(info):

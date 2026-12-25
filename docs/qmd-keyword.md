@@ -287,6 +287,14 @@ Independent review found no blocking regression. No new Windows, Python 3.8,
 or actual pinned-QMD integration run is claimed.
 Public search remains disabled and real vault access is outside this experiment.
 
+The private query adapter applies the same 2,048-document and 2,000,000
+cumulative UTF-8 pathname/content-byte budgets before retaining experimental
+query inputs or invoking QMD. Oversized scopes return explicit literal fallback
+with `experimental-source-budget-exceeded`; fallback rereads sources one at a
+time, retaining normal unavailable-file diagnostics. The public literal
+adapter remains streaming and unchanged. These bounds are not total runtime
+or process memory caps.
+
 ### Literal source snapshots
 
 The literal reader checks each source's regular-file identity against its opened

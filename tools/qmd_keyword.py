@@ -16,6 +16,8 @@ from typing import Dict, List, Optional
 from urllib.parse import unquote, urlsplit
 
 MAX_BYTES = 1_000_000
+EXPERIMENT_MAX_DOCUMENTS = 2048
+EXPERIMENT_MAX_SOURCE_BYTES = 2_000_000
 
 
 def _bounded_run(argv, *, env=None, cwd=None, timeout=10, max_bytes=MAX_BYTES):
@@ -262,7 +264,21 @@ def _search_experiment(query: str, *, root: Path, files: List[str], enabled: boo
         # The public adapter always takes this path. Stream source contents instead
         # of retaining the complete corpus; the per-file byte limit still applies.
         return literal('qmd-disabled', read_sources())
-    documents.update(read_sources())
+    def fresh_literal(reason):
+        # Release the captured experimental corpus before streaming fresh source
+        # contents. Preserve the public literal path and its diagnostics.
+        documents.clear()
+        unavailable.clear()
+        return literal(reason, read_sources())
+
+    if len(files) > EXPERIMENT_MAX_DOCUMENTS:
+        return fresh_literal('experimental-source-budget-exceeded')
+    total = 0
+    for name, source in read_sources():
+        total += len(name.encode('utf-8')) + len(source.encode('utf-8'))
+        if total > EXPERIMENT_MAX_SOURCE_BYTES:
+            return fresh_literal('experimental-source-budget-exceeded')
+        documents[name] = source
     hashes = {name: _hash(text) for name, text in documents.items()}
     if unavailable or hashes != indexed_hashes:
         return literal('index-snapshot-missing-or-stale')
@@ -305,11 +321,4 @@ def _search_experiment(query: str, *, root: Path, files: List[str], enabled: boo
         return {'mode': 'qmd-keyword', 'reason': None, 'hits': hits, 'unavailable': unavailable}
     except (OSError, subprocess.SubprocessError, ValueError, UnicodeError, TypeError):
         # Re-read sources so fallback does not serve the pre-search snapshot after a race.
-        documents.clear()
-        for name in dict.fromkeys(files):
-            try:
-                documents[name] = _read(root, name)
-            except (OSError, ValueError, UnicodeError):
-                if name not in unavailable:
-                    unavailable.append(name)
-        return literal('qmd-failed-or-source-unverified')
+        return fresh_literal('qmd-failed-or-source-unverified')
