@@ -111,6 +111,29 @@ class QmdTests(unittest.TestCase):
         x=self.run_search();self.assertEqual(x['mode'],'qmd-keyword');self.assertNotIn('UNTRUSTED',str(x));self.assertIn('keyword',x['hits'][0]['text'])
         self.assertEqual(self.calls[0][0],['qmd','search','keyword','--json','-n','5','-c','authorized'])
         self.assertEqual(self.calls[0][1]['env']['INDEX_PATH'],str(self.state/'index.sqlite'))
+    def test_experimental_search_corpus_budget_prevents_runner(self):
+        names = ['a.md', 'b.md', 'c.md']
+        body = 'keyword ' + 'x' * 749_992
+        for name in names:
+            (self.root / name).write_bytes(body.encode('utf-8'))
+        hashes = {name: m._hash(body) for name in names}
+        result = self.run_search(files=names, indexed_hashes=hashes)
+        self.assertFalse(self.calls)
+        self.assertEqual(result['mode'], 'literal')
+        self.assertEqual(result['reason'], 'experimental-source-budget-exceeded')
+        self.assertEqual([hit['file'] for hit in result['hits']], names)
+        self.assertEqual(result['unavailable'], [])
+        # Two individually large files still fit the cumulative byte budget.
+        result = self.run_search(files=names[:2], indexed_hashes={
+            name: hashes[name] for name in names[:2]},
+            runner=lambda *a, **kw: SimpleNamespace(stdout='[]'))
+        self.assertEqual(result['mode'], 'qmd-keyword')
+        with mock.patch.object(m, 'EXPERIMENT_MAX_DOCUMENTS', 2):
+            result = self.run_search(files=names + ['missing.md'], indexed_hashes=hashes)
+        self.assertEqual(result['reason'], 'experimental-source-budget-exceeded')
+        self.assertEqual(result['unavailable'], ['missing.md'])
+        self.assertFalse(self.calls)
+
     def test_missing_snapshot(self):
         self.assertEqual(self.run_search(indexed_hashes=None)['reason'],'index-snapshot-missing-or-stale');self.assertFalse(self.calls)
     def test_modified_source(self):
