@@ -371,3 +371,12 @@ attestation stamp that verification actually consumed. A file replaced by a
 FIFO between identity and capture is refused without waiting for a writer
 where nonblocking file flags are available. This is not a signed trust root,
 filesystem writer lock, or production-vault enablement.
+
+
+## Experimental search response validation
+
+The private synthetic query adapter checks the UTF-8 response byte budget,
+rejects repeated JSON object keys (including nested fields), nonfinite
+numbers and excessive JSON nesting. Malformed responses fall back to freshly
+read explicitly authorized source text, rather than reporting a QMD citation
+from a last-key-wins parse. This does not enable QMD in public search.

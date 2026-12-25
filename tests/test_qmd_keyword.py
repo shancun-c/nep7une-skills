@@ -129,6 +129,44 @@ class QmdTests(unittest.TestCase):
     def test_malformed_and_hostile_responses(self):
         for payload in ['not json','{}',json.dumps([{'file':'qmd://other/a.md','line':2}]),json.dumps([{'file':'qmd://authorized/../secret','line':1}]),json.dumps([{'file':'qmd://authorized/a.md','line':99}]),json.dumps([{'file':'qmd://authorized/a.md','line':True}])]:
             with self.subTest(payload=payload):self.assertEqual(self.run_search(runner=lambda *a,**k:SimpleNamespace(stdout=payload))['mode'],'literal')
+    def test_ambiguous_or_excessively_nested_child_json_falls_back(self):
+        # Even fields not used for citations must form an unambiguous JSON
+        # response. Last-key-wins decoding can select a different citation.
+        payloads = [
+            '[{"file":"qmd://other/a.md","file":"qmd://authorized/a.md","line":2}]',
+            '[{"file":"qmd://authorized/a.md","line":1,"line":2}]',
+            '[{"file":"qmd://authorized/a.md","line":2,"extra":{"x":1,"x":2}}]',
+            '[{"file":"qmd://authorized/a.md","line":2,"score":NaN}]',
+            '[{"file":"qmd://authorized/a.md","line":2,"score":1e400}]',
+            '[' * 2000 + ']' * 2000,
+            '[{"file":"qmd://authorized/a.md","line":2,"extra":' + '[' * 65 + '0' + ']' * 65 + '}]',
+        ]
+        for i, payload in enumerate(payloads):
+            with self.subTest(case=i):
+                result = self.run_search(runner=lambda *a, **kw: SimpleNamespace(stdout=payload))
+                literal = m.search('keyword', root=self.root, files=['a.md'])
+                self.assertEqual(result['reason'], 'qmd-failed-or-source-unverified')
+                self.assertEqual(result['hits'], literal['hits'])
+                self.assertEqual(result['unavailable'], literal['unavailable'])
+
+    def test_actual_synthetic_child_duplicate_citation_is_not_trusted(self):
+        code = "print(" + repr('[{"file":"qmd://authorized/a.md","line":1,"line":2}]') + ")"
+        def runner(*args, **kwargs):
+            return m._bounded_run([sys.executable, '-c', code], **kwargs)
+        result = self.run_search(runner=runner)
+        self.assertEqual(result['reason'], 'qmd-failed-or-source-unverified')
+        self.assertEqual(result['hits'], m.search('keyword', root=self.root, files=['a.md'])['hits'])
+
+    def test_experimental_response_limit_counts_utf8_bytes(self):
+        # Runner injection is a test seam; the real child runner already
+        # enforces its byte budget. Verify the response boundary itself.
+        payload = json.dumps([{'file': 'qmd://authorized/a.md', 'line': 2,
+                               'ignored': '\u4e2d' * (m.MAX_BYTES // 2)}], ensure_ascii=False)
+        self.assertLess(len(payload), m.MAX_BYTES)
+        self.assertGreater(len(payload.encode('utf-8')), m.MAX_BYTES)
+        result = self.run_search(runner=lambda *a, **kw: SimpleNamespace(stdout=payload))
+        self.assertEqual(result['reason'], 'qmd-failed-or-source-unverified')
+
     def test_empty_not_failure(self):
         x=self.run_search(runner=lambda *a,**k:SimpleNamespace(stdout='[]'));self.assertEqual(x['mode'],'qmd-keyword');self.assertEqual(x['hits'],[])
     def test_race_does_not_serve_old_source(self):

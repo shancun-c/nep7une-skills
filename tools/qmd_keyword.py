@@ -181,6 +181,47 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
+def _parse_response(payload: str):
+    """Strict bounded JSON response; never accept ambiguous citation fields."""
+    if not isinstance(payload, str) or len(payload) > MAX_BYTES or len(payload.encode('utf-8')) > MAX_BYTES:
+        raise ValueError('oversized or invalid response')
+
+    def unique_pairs(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError('duplicate response key')
+            obj[key] = value
+        return obj
+
+    def finite_float(token):
+        value = float(token)
+        if not math.isfinite(value):
+            raise ValueError('nonfinite response number')
+        return value
+
+    def reject_constant(token):
+        raise ValueError('invalid JSON constant')
+
+    def check_depth(value, depth=0):
+        if depth > 64:
+            raise ValueError('response nesting exceeds supported depth')
+        if isinstance(value, dict):
+            for child in value.values():
+                check_depth(child, depth + 1)
+        elif isinstance(value, list):
+            for child in value:
+                check_depth(child, depth + 1)
+
+    try:
+        rows = json.loads(payload, object_pairs_hook=unique_pairs,
+                          parse_float=finite_float, parse_constant=reject_constant)
+        check_depth(rows)
+    except RecursionError as error:
+        raise ValueError('response nesting exceeds supported depth') from error
+    return rows
+
+
 def _search_experiment(query: str, *, root: Path, files: List[str], enabled: bool = False,
            indexed_hashes: Optional[Dict[str, str]] = None, collection: str = 'authorized',
            command: str = 'qmd', state_dir: Optional[Path] = None, limit: int = 5,
@@ -235,9 +276,7 @@ def _search_experiment(query: str, *, root: Path, files: List[str], enabled: boo
     try:
         p = (runner or _bounded_run)([command, 'search', query, '--json', '-n', str(limit), '-c', collection],
                    timeout=10, env=env, cwd=str(state))
-        if len(p.stdout) > MAX_BYTES:
-            raise ValueError('oversized response')
-        rows = json.loads(p.stdout)
+        rows = _parse_response(p.stdout)
         if not isinstance(rows, list) or len(rows) > limit:
             raise ValueError('invalid response')
         hits, seen = [], set()
