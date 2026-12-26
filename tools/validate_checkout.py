@@ -65,7 +65,8 @@ def main():
                 subprocess.run([bash, '-n', str(ROOT / 'installers' / name)],
                                check=True, timeout=10)
         patterns = ('test_*.py',) if args.profile == 'posix' else (
-            'test_install_reparse.py', 'test_python_install_smoke.py', 'test_validate_checkout_root.py')
+            'test_install_reparse.py', 'test_python_install_smoke.py', 'test_validate_checkout_root.py',
+            'test_qmd_runtime_scope.py')
         suite = unittest.TestSuite()
         for pattern in patterns:
             discovered = unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern)

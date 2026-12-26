@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import tempfile
 import time
 from contextlib import closing
@@ -22,15 +23,26 @@ def runtime_digest(root):
     """Hash every regular file and safe link in an explicitly supplied runtime tree."""
     root=Path(root).resolve(strict=True)
     out=[]
-    for p in sorted(root.rglob('*')):
-        name=p.relative_to(root).as_posix()
-        if p.is_symlink():
-            target=p.resolve(strict=True)
-            if not _is_within(target, root):raise ValueError('runtime link escapes root')
-            out.append([name,'symlink',os.readlink(p)])
-        elif p.is_file():
-            out.append([name,'file',identity(p)['sha256']])
-        elif not p.is_dir():raise ValueError('unsupported runtime entry')
+    # rglob follows Windows junctions that are not reported as symlinks.
+    # Inspect each entry before listing descendants or hashing its bytes.
+    directories=[root]
+    while directories:
+        for p in directories.pop().iterdir():
+            info=p.lstat()
+            name=p.relative_to(root).as_posix()
+            if stat.S_ISLNK(info.st_mode):
+                target=p.resolve(strict=True)
+                if not _is_within(target, root):raise ValueError('runtime link escapes root')
+                out.append([name,'symlink',os.readlink(p)])
+            elif getattr(info,'st_file_attributes',0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValueError('runtime reparse point forbidden')
+            elif stat.S_ISREG(info.st_mode):
+                out.append([name,'file',identity(p)['sha256']])
+            elif stat.S_ISDIR(info.st_mode):
+                directories.append(p)
+            else:raise ValueError('unsupported runtime entry')
+    # Preserve prior deterministic path ordering for ordinary trees.
+    out.sort(key=lambda entry:Path(entry[0]))
     return {'root':str(root),'entries':len(out),'sha256':hashlib.sha256(json.dumps(out,ensure_ascii=True,separators=(',',':')).encode()).hexdigest()}
 
 
