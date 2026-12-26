@@ -5,6 +5,12 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import os
+import stat
+import subprocess
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -254,6 +260,44 @@ class OptionalWorkflowAcceptanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ACCEPTANCE.write_fixture_bundle(link / "bundle")
             self.assertFalse((target / "bundle").exists())
+
+    def test_reparse_parent_refused_before_descendant_inspection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            alias = base / "alias"
+            alias.mkdir()
+            root = alias / "bundle"
+            original = Path.lstat
+            def checked(path):
+                self.assertNotEqual(path, root, "must not inspect descendant of reparse point")
+                value = original(path)
+                if path == alias:
+                    return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+                return value
+            with patch.object(Path, "lstat", checked):
+                with self.assertRaisesRegex(ValueError, "reparse"):
+                    ACCEPTANCE.write_fixture_bundle(root)
+            self.assertEqual(list(alias.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction semantics")
+    def test_native_junction_cli_refused_without_writing_target(self):
+        import _winapi
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target, alias = base / "target", base / "alias"
+            target.mkdir()
+            _winapi.CreateJunction(str(target), str(alias))
+            try:
+                result = subprocess.run(
+                    [sys.executable, *(['-O'] * sys.flags.optimize),
+                     str(ROOT / "tools/optional_workflow_acceptance.py"),
+                     "--write-fixtures", str(alias / "bundle")],
+                    capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(list(target.iterdir()), [])
+            finally:
+                # Remove the disposable junction itself, not the referent.
+                os.rmdir(alias)
 
 
 if __name__ == "__main__":

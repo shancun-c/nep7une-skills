@@ -12,6 +12,7 @@ import json
 import math
 from pathlib import Path
 import re
+import stat
 import zipfile
 from xml.sax.saxutils import escape
 
@@ -207,14 +208,24 @@ def synthetic_docx():
 
 
 def write_fixture_bundle(destination):
-    """Write synthetic files only; refuse existing destinations and symlink parents.
+    """Write synthetic files only; refuse existing destinations and path aliases.
 
     Parent validation is not an anti-race sandbox. Use a trusted private workspace
     with no concurrent writers. No reading of user documents is performed.
     """
     root = Path(destination).absolute()
-    if any(parent.is_symlink() for parent in (root,) + tuple(root.parents)):
-        raise ValueError("symlink destination")
+    # Check from the anchor downward; do not inspect descendants through an
+    # already-known symlink/junction. Path.is_symlink() alone misses Windows
+    # directory junctions and other reparse attributes.
+    for entry in reversed((root,) + tuple(root.parents)):
+        try:
+            info = entry.lstat()
+        except FileNotFoundError:
+            continue
+        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & reparse):
+            raise ValueError("symlink or reparse destination")
     if not root.parent.is_dir():
         raise ValueError("destination parent must already exist")
     root.mkdir(mode=0o700, exist_ok=False)
