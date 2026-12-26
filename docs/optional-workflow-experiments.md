@@ -14,8 +14,8 @@ can create a new synthetic fixture directory under an existing private workspace
 python tools/optional_workflow_acceptance.py --write-fixtures /path/to/private-workspace/synthetic-fixtures
 ```
 
-The directory must not already exist. Existing destinations and symlink parents
-are refused. The workspace must be trusted and free of concurrent writers;
+The directory must not already exist. Existing destinations, symlink parents, and Windows reparse points (including
+directory junctions) are refused before descending through them. The workspace must be trusted and free of concurrent writers;
 these checks are not a filesystem race defense. POSIX modes are requested for
 new directories but do not establish Windows ACL privacy. Partial fixture output
 may remain after an I/O failure; inspect it before an authorized cleanup.
@@ -105,7 +105,9 @@ python -m unittest discover -s tests -v
 All new unit tests use original in-memory output or temporary synthetic files.
 They verify the checker and generator, not external converters/scanners. The
 symlink regression explicitly skips only Windows privilege error 1314; report
-that skip separately from passes. Do not suppress other setup errors.
+that skip separately from passes. A native Windows junction CLI regression
+verifies that the target remains empty; it skips on POSIX. Do not suppress other
+setup errors.
 
 ## Source-grounded privacy distinction
 
