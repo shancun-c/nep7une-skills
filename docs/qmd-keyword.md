@@ -102,7 +102,10 @@ The revised regression creates that same condition with an open WAL writer,
 asserts main DB identity remains identical, and verifies rejection. Additional
 checks reject coherent content/FTS tampering even if index metadata is refreshed,
 reject empty journals, and show immutable inspection sees original content during
-a concurrent WAL write then rejects the live sidecar at exit. Environment tests
+a concurrent WAL write then rejects the live sidecar at exit. Sidecar checks
+inspect directory entries without following their targets, including dangling
+Windows junctions; only a missing entry is accepted, not inspection failure.
+This remains observed-state verification, not writer exclusion. Environment tests
 verify injected NODE_OPTIONS/NODE_PATH do not reach Node. At that WAL-hardening
 stage, the actual-QMD rebuild verified snapshot/FTS/active-generation inspection
 only and did not execute queries. This is historical evidence: the subsequent

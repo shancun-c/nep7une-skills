@@ -150,8 +150,14 @@ def reject_sidecars(index):
     """Never treat main-file identity as complete when ANY SQLite sidecar exists."""
     for suffix in ['-wal', '-shm', '-journal']:
         p=Path(str(index)+suffix)
-        if p.exists() or p.is_symlink():
-            raise ValueError('SQLite sidecar present: '+suffix)
+        # exists() follows the target; on Windows a dangling junction is
+        # neither existent by that test nor an ordinary symlink. Only a missing
+        # directory entry is acceptable. Other inspection errors propagate.
+        try:
+            p.lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError('SQLite sidecar present: '+suffix)
 
 
 @contextmanager
