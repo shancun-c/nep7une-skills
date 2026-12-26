@@ -17,6 +17,7 @@ import tempfile
 import uuid
 
 MARKER = '.nep7une-install.json'
+MAX_MARKER_BYTES = 16 * 1024 * 1024
 STATE = {'references/canvas-state.md'}  # Legacy mutable state: preserve on updates.
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*\Z')
 
@@ -69,8 +70,10 @@ def file_identity(value, *, cross=False):
             value.st_mtime_ns, stamp)
 
 
-def snapshot_digest(path, before):
-    """Hash one verified regular descriptor without loading the file into memory."""
+def snapshot_digest(path, before, *, capture=None):
+    """Hash one verified regular descriptor; optionally capture bounded bytes."""
+    if capture is not None and before.st_size > MAX_MARKER_BYTES:
+        raise ValueError("Ownership marker exceeds byte limit.")
     flags = os.O_RDONLY + getattr(os, 'O_BINARY', 0)
     flags += getattr(os, 'O_NONBLOCK', 0) + getattr(os, 'O_NOFOLLOW', 0)
     fd = os.open(path, flags)
@@ -87,6 +90,8 @@ def snapshot_digest(path, before):
             if not part:
                 raise ValueError(f'File changed during snapshot read: {path}')
             h.update(part)
+            if capture is not None:
+                capture.extend(part)
             remaining -= len(part)
         if os.read(fd, 1) or file_identity(os.fstat(fd)) != file_identity(opened):
             raise ValueError(f'File changed during snapshot read: {path}')
@@ -126,6 +131,21 @@ def snapshot(root, *, source_package=False):
                 raise ValueError(f'Unsupported filesystem object: {rel}')
     visit(root)
     return result
+
+
+def read_marker(path, expected):
+    """Interpret only the ownership bytes hashed into the installation plan."""
+    no_symlinks(path)
+    raw = bytearray()
+    value = checked_lstat(path)
+    if not stat.S_ISREG(value.st_mode):
+        raise ValueError('Ownership marker is not a regular file.')
+    if snapshot_digest(path, value, capture=raw) != expected:
+        raise ValueError('Ownership marker changed after planning.')
+    try:
+        return json.loads(raw.decode('utf-8'), object_pairs_hook=unique_marker_pairs)
+    except RecursionError as error:
+        raise ValueError('Ownership marker nesting is too deep.') from error
 
 
 def verify_stage(stage, before, package, writes, marker_bytes):
@@ -196,10 +216,9 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
     old = {}
     if before:
         marker = target / MARKER
-        if not marker.is_file():
+        if MARKER not in before:
             raise ValueError('Nonempty target is not managed. Choose a new directory; migrate user files manually.')
-        meta = json.loads(marker.read_text(encoding='utf-8'),
-                          object_pairs_hook=unique_marker_pairs)
+        meta = read_marker(marker, before[MARKER][0])
         if not isinstance(meta, dict) or type(meta.get('schema')) is not int:
             raise ValueError('Invalid ownership marker.')
         if (meta.get('schema'), meta.get('skill'), meta.get('collection')) != (1, skill, collection):
@@ -270,6 +289,8 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
                 os.chmod(dest, before[rel][1])  # Preserve local permission-only edits.
         marker_bytes = (json.dumps({'schema': 1, 'skill': skill,
             'collection': collection, 'files': files}, indent=2) + '\n').encode('utf-8')
+        if len(marker_bytes) > MAX_MARKER_BYTES:
+            raise ValueError('Ownership marker exceeds byte limit.')
         (stage / MARKER).write_bytes(marker_bytes)
         verify_stage(stage, before, package, writes, marker_bytes)
         if snapshot(target) != before or snapshot(source, source_package=True) != package:
