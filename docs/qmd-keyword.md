@@ -53,7 +53,10 @@ the requested collection. These counts do not reveal paths or document text.
 This checks the staged snapshot, not native cloud-sync folder coverage.
 
 `qmd_generation.py` additionally binds Node and every file/safe link in the supplied
-runtime tree. It verifies FTS filepath/title/body normalization against the
+runtime tree. Directory entries are inspected before descent: junctions and
+other non-symlink reparse points are refused before their targets are listed or
+hashed. Internal ordinary symlinks keep the existing safe-link contract. This
+detects observed entries, not concurrent parent replacements. It verifies FTS filepath/title/body normalization against the
 pinned QMD Unicode Script contract, and FTS integrity on an in-memory copy.
 Expected document bodies are grounded independently in manifest hashes AND
 re-read original/staged sources, never solely in the index's content table.
