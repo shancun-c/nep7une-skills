@@ -188,6 +188,47 @@ class InstallSafety(unittest.TestCase):
                 self.assertIn('Installation refused: Invalid ownership marker.', stderr.getvalue())
                 self.assertEqual(before, mod.snapshot(self.base))
 
+    def test_marker_bytes_must_match_planned_snapshot(self):
+        self.install()
+        marker = self.target / mod.MARKER
+        original = marker.read_bytes()
+        (self.target / 'SKILL.md').write_text('local edit')
+        (self.source / 'SKILL.md').write_text('v2')
+        forged = json.loads(original)
+        forged['files']['SKILL.md'] = mod.digest(b'local edit')
+        real_snapshot = mod.snapshot
+
+        def substitute_after_snapshot(path, **kwargs):
+            result = real_snapshot(path, **kwargs)
+            if path == self.target:
+                marker.write_text(json.dumps(forged), encoding='utf-8')
+            return result
+
+        for dry_run in (True, False):
+            marker.write_bytes(original)
+            with patch.object(mod, 'snapshot', substitute_after_snapshot):
+                with self.assertRaisesRegex(ValueError, 'Ownership marker changed'):
+                    self.install(dry_run=dry_run)
+            self.assertEqual((self.target / 'SKILL.md').read_text(), 'local edit')
+        marker.write_bytes(original)
+
+    def test_marker_capture_refuses_oversize_before_open_and_deep_json(self):
+        self.install()
+        marker = self.target / mod.MARKER
+        original = marker.read_bytes()
+        with patch.object(mod, 'MAX_MARKER_BYTES', len(original) - 1):
+            with patch.object(mod.os, 'open', side_effect=AssertionError('unexpected open')):
+                with self.assertRaisesRegex(ValueError, 'Ownership marker exceeds byte limit'):
+                    mod.read_marker(marker, mod.digest(original))
+            for dry_run in (True, False):
+                with self.assertRaisesRegex(ValueError, 'Ownership marker exceeds byte limit'):
+                    self.install(dry_run=dry_run)
+        marker.write_bytes(b'[' * 2000 + b']' * 2000)
+        with self.assertRaisesRegex(ValueError, 'Ownership marker nesting is too deep|Invalid ownership marker'):
+            self.install(dry_run=True)
+        marker.write_bytes(original)
+        self.install()
+
     def test_duplicate_ownership_keys_refused_in_preview_and_install(self):
         self.install()
         marker = self.target / mod.MARKER
