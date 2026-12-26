@@ -20,6 +20,12 @@ class QmdTests(unittest.TestCase):
         self.assertFalse(m._is_within(self.root.with_name(self.root.name + '-other'), self.root))
         self.assertEqual(m._read(self.root, 'a.md'), '# Synthetic\n关键词 keyword\n')
 
+    def test_public_search_accepts_original_and_canonical_temp_root(self):
+        raw_root = Path(self.tmp.name) / 'synthetic'
+        expected = m.search('keyword', root=self.root, files=['a.md'])
+        self.assertEqual(expected['hits'][0]['line'], 2)
+        self.assertEqual(m.search('keyword', root=raw_root, files=['a.md']), expected)
+
     def test_public_search_owns_source_descriptor_on_wrapper_failure_and_success(self):
         real_open, real_close, real_fdopen = m.os.open, m.os.close, m.os.fdopen
         for fails in (True, False):
@@ -93,7 +99,7 @@ class QmdTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
+        self.base = Path(self.tmp.name).resolve()
         self.root = self.base / 'synthetic'; self.root.mkdir()
         self.state = self.base / 'private'; self.state.mkdir(mode=0o700)
         (self.root / 'a.md').write_bytes('# Synthetic\n关键词 keyword\n'.encode('utf-8'))

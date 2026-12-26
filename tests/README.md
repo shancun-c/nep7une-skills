@@ -47,6 +47,15 @@ The reader compares path and descriptor identities before returning content and
 rejects symlinks/reparse points. These are bounded snapshot checks, not a lock or
 an isolation guarantee against a malicious concurrent filesystem writer.
 
+## Experimental QMD runner startup failure
+
+The runner-budget suite injects stdout-reader construction/start failures after
+launching a disposable Python child. The experiment must fall back to literal
+search and reap the child and close the otherwise unowned stdout pipe. This is
+direct-child cleanup, not arbitrary descendant process management. Temporary
+source fixtures use canonical roots for private path helpers; the public search
+also accepts the original temporary pathname (including OS path aliases).
+
 ## Installer rename failure diagnostics
 
 The safety suite distinguishes synthetic access-denied failures during fresh

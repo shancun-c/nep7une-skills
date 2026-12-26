@@ -33,10 +33,10 @@ def _bounded_run(argv, *, env=None, cwd=None, timeout=10, max_bytes=MAX_BYTES):
     env = dict(os.environ if env is None else env)
     for key in ['NODE_OPTIONS', 'NODE_PATH']:
         env.pop(key, None)
-    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                         stdin=subprocess.DEVNULL, env=env, cwd=cwd)
     chunks = queue.Queue(maxsize=2)
     stop = threading.Event()
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         stdin=subprocess.DEVNULL, env=env, cwd=cwd)
     def read_stdout():
         try:
             while not stop.is_set():
@@ -51,10 +51,16 @@ def _bounded_run(argv, *, env=None, cwd=None, timeout=10, max_bytes=MAX_BYTES):
                     break
         finally:
             p.stdout.close()
-    worker = threading.Thread(target=read_stdout, daemon=True)
-    worker.start()
-    end, data = time.monotonic() + timeout, bytearray()
+    worker = None
     try:
+        try:
+            worker = threading.Thread(target=read_stdout, daemon=True)
+            worker.start()
+        except RuntimeError as error:
+            # Thread-resource failure is an unavailable runner, not a source
+            # parsing failure. The child is already owned by this scope.
+            raise OSError('unable to start stdout reader') from error
+        end, data = time.monotonic() + timeout, bytearray()
         while True:
             remaining = end - time.monotonic()
             if remaining <= 0:
@@ -77,7 +83,11 @@ def _bounded_run(argv, *, env=None, cwd=None, timeout=10, max_bytes=MAX_BYTES):
         if p.poll() is None:
             p.kill()
         p.wait(timeout=5)
-        worker.join(timeout=1)
+        if worker is not None and worker.ident is not None:
+            worker.join(timeout=1)
+        else:
+            # No reader took ownership of stdout.
+            p.stdout.close()
 
 
 def search(query: str, **kwargs) -> dict:
