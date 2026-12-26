@@ -1,6 +1,7 @@
 """Pre-spawn budget checks use mocks, never unbounded child processes."""
 import io
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -37,6 +38,45 @@ class RunnerBudgets(unittest.TestCase):
                 result = qmd._bounded_run(['unused'], timeout=timeout, max_bytes=budget)
                 self.assertEqual(result.stdout, payload.decode())
                 spawn.assert_called_once()
+
+    def test_reader_start_failure_reaps_actual_child_and_falls_back(self):
+        real_spawn = qmd.subprocess.Popen
+        for phase in ('construct', 'start'):
+            children = []
+            def spawn(*args, **kwargs):
+                child = real_spawn(*args, **kwargs)
+                children.append(child)
+                return child
+            def runner(*args, **kwargs):
+                return qmd._bounded_run([sys.executable, '-c',
+                                         'import time; time.sleep(30)'])
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp).resolve()
+                root = base / 'root'; root.mkdir()
+                state = base / 'state'; state.mkdir()
+                body = 'keyword original'
+                (root / 'a.md').write_bytes(body.encode())
+                target = qmd.threading if phase == 'construct' else qmd.threading.Thread
+                field = 'Thread' if phase == 'construct' else 'start'
+                try:
+                    with patch.object(qmd.subprocess, 'Popen', side_effect=spawn), \
+                            patch.object(target, field, side_effect=RuntimeError('injected thread failure')):
+                        result = qmd._search_experiment('keyword', root=root, files=['a.md'],
+                            enabled=True, indexed_hashes={'a.md': qmd._hash(body)},
+                            state_dir=state, runner=runner)
+                    self.assertEqual(result['mode'], 'literal')
+                    self.assertEqual(result['reason'], 'qmd-failed-or-source-unverified')
+                    self.assertEqual(result['hits'], [{'file': 'a.md', 'line': 1, 'text': body}])
+                    self.assertEqual(len(children), 1)
+                    self.assertIsNotNone(children[0].poll())
+                    self.assertTrue(children[0].stdout.closed)
+                finally:
+                    # Reap even on the known leaking baseline.
+                    for child in children:
+                        if child.poll() is None:
+                            child.kill()
+                        child.wait(timeout=5)
+                        child.stdout.close()
 
 
 if __name__ == '__main__':
