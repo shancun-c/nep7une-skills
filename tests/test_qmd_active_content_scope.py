@@ -2,9 +2,11 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import qmd_generation as g
 from tools import qmd_index_experiment as q
 
@@ -48,4 +50,3 @@ class ActiveContentScopeTests(unittest.TestCase):
                     with self.subTest(check='FTS'):
                         with self.assertRaisesRegex(ValueError, 'active document missing content'):
                             verify()
-
