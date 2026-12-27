@@ -303,6 +303,11 @@ or process memory caps.
 
 ### Literal source snapshots
 
+Only unanchored relative source paths are accepted. Windows rooted-relative
+(e.g. `\folder\note.md`) and drive-relative (e.g. `C:note.md`) names
+are refused before source inspection or synthetic staging, even when they
+would resolve inside the source root.
+
 The literal reader checks each source's regular-file identity against its opened
 file descriptor, before and after a bounded read, and checks the canonical root
 and parent-directory identities. Detected replacements, symlinks/reparse points,

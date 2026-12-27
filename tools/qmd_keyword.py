@@ -118,8 +118,11 @@ def _read(root: Path, relative: str) -> str:
     Path/descriptor checks detect replacement and ordinary concurrent writes.
     They are not writer exclusion against a malicious filesystem actor.
     """
-    parts = Path(relative).parts
-    if Path(relative).is_absolute() or '..' in parts or not parts:
+    reference = Path(relative)
+    parts = reference.parts
+    # Windows rooted-relative and drive-relative paths are not is_absolute(),
+    # but can reset the root when joined (including during synthetic staging).
+    if reference.anchor or '..' in parts or not parts:
         raise ValueError('unsafe path')
     p = root / relative
 
