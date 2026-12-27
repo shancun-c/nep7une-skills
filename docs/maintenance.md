@@ -42,6 +42,10 @@ backups are not a substitute for a vault backup.
   it. To retain your content independently, save a separate copy outside this
   managed skill directory, in a user-managed location not used as an installer
   target. Do not edit the manifest or delete the installation to detach a file.
+- Existing target file and directory aliases with a different spelling from the
+  package (for example on case-insensitive filesystems) are refused during both
+  preview and installation, before staging. Review the dedicated target rather
+  than renaming or overwriting user files automatically.
 - Symlink paths/trees are refused. Use an explicitly selected real directory;
   do not change system permissions to get around a refusal.
 - Content-changing updates stage a complete copy and preserve the old installation in a

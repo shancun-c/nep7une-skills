@@ -235,6 +235,8 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
         if dest.exists():
             if not dest.is_file():
                 raise ValueError(f'File/directory conflict: {rel}')
+            if rel not in before:
+                raise ValueError(f'Target path alias differs from planned file: {rel}')
             if rel in STATE:
                 print(f'PRESERVE state: {rel}')
                 continue
@@ -244,8 +246,14 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
         for parent in dest.parents:
             if parent == target:
                 break
-            if parent.exists() and not parent.is_dir():
-                raise ValueError(f'Parent is not a directory: {parent}')
+            if parent.exists():
+                if not parent.is_dir():
+                    raise ValueError(f'Parent is not a directory: {parent}')
+                # Native case/normalization aliases may resolve despite having
+                # a different spelling in the actual target directory entries.
+                # Refuse at planning rather than discover this only in staging.
+                if parent.relative_to(target).as_posix() + '/' not in before:
+                    raise ValueError(f'Target path alias differs from planned directory: {parent}')
         writes.append(rel)
         files[rel] = value[0]
         print(f'{"KEEP" if before.get(rel, [None])[0] == value[0] else "COPY"}: {rel}')
