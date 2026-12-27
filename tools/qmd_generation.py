@@ -115,8 +115,10 @@ def verify_fts(manifest, node):
         if len(sources)>NORMALIZER_MAX_ROWS:
             raise ValueError('normalizer row budget exceeded')
         rows, observed, total = [], {}, 0
-        for row in db.execute('SELECT d.id,d.collection,d.path,d.title,c.doc FROM documents d JOIN content c ON d.hash=c.hash WHERE d.active=1 ORDER BY d.id'):
+        for row in db.execute('SELECT d.id,d.collection,d.path,d.title,c.doc FROM documents d LEFT JOIN content c ON d.hash=c.hash WHERE d.active=1 ORDER BY d.id'):
             identifier,col,path,title,body=row
+            if body is None:
+                raise ValueError("active document missing content")
             if type(identifier) is not int or any(not isinstance(v,str) for v in (col,path,title,body)):
                 raise ValueError('invalid indexed row')
             if (len(rows)>=len(sources) or col!=manifest['collection']
