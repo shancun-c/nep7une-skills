@@ -306,7 +306,10 @@ or process memory caps.
 Only unanchored relative source paths are accepted. Windows rooted-relative
 (e.g. `\folder\note.md`) and drive-relative (e.g. `C:note.md`) names
 are refused before source inspection or synthetic staging, even when they
-would resolve inside the source root.
+would resolve inside the source root. Distinct allowlist names that resolve to one
+staged file (including dot-component and native case aliases) are refused by
+exclusive fixture creation before launching QMD; the diagnostic generation
+may remain, but no earlier staged file is overwritten.
 
 The literal reader checks each source's regular-file identity against its opened
 file descriptor, before and after a bounded read, and checks the canonical root

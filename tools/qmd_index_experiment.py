@@ -262,7 +262,14 @@ def build_synthetic(*, root, files, collection, command, state_dir,
     stage = work/'source';stage.mkdir(mode=0o700)
     for name,text in before.items():
         target=stage/name;target.parent.mkdir(parents=True,exist_ok=True)
-        target.write_bytes(text.encode('utf-8'))
+        # Distinct allowlist strings can resolve to the same staged file
+        # (dot components, case or filesystem normalization). Never overwrite
+        # an earlier fixture or launch QMD on a collapsed allowlist.
+        try:
+            with target.open('xb') as stream:
+                stream.write(text.encode('utf-8'))
+        except FileExistsError as error:
+            raise ValueError('synthetic staging path collision') from error
     for name in ['config','cache']:(work/name).mkdir(mode=0o700)
     index=work/'index.sqlite'
     env=dict(os.environ,INDEX_PATH=str(index),QMD_CONFIG_DIR=str(work/'config'),XDG_CACHE_HOME=str(work/'cache'))
