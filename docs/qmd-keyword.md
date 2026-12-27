@@ -60,6 +60,9 @@ detects observed entries, not concurrent parent replacements. It verifies FTS fi
 pinned QMD Unicode Script contract, and FTS integrity on an in-memory copy.
 Expected document bodies are grounded independently in manifest hashes AND
 re-read original/staged sources, never solely in the index's content table.
+Both scope inspection and FTS verification retain every active document even
+when its content join has no match; missing content refuses the audit rather
+than disappearing from coverage. Inactive rows remain outside active scope.
 Unexpected active documents and stored content are rejected.
 
 SQLite inspection always copies bounded main DB bytes (maximum 64 MiB), verifies

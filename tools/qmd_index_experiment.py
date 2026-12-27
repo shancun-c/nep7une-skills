@@ -189,7 +189,9 @@ def inspect_content_scope(db, before, collection):
     """Bound rows before retaining names; count ordinary small coverage gaps."""
     observed, changed = set(), set()
     count = unexpected = duplicate = 0
-    for col,name,body in db.execute('SELECT d.collection,d.path,c.doc FROM documents d JOIN content c ON d.hash=c.hash WHERE d.active=1'):
+    for col,name,body in db.execute('SELECT d.collection,d.path,c.doc FROM documents d LEFT JOIN content c ON d.hash=c.hash WHERE d.active=1'):
+        if body is None:
+            raise ValueError("active document missing content")
         count+=1
         if count>BUILD_MAX_DOCUMENTS:
             raise ValueError('synthetic indexed document budget exceeded')
