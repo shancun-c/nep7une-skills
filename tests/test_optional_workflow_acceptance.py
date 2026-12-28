@@ -71,6 +71,23 @@ class OptionalWorkflowAcceptanceTests(unittest.TestCase):
         self.assertEqual(ACCEPTANCE.check_markdown(content)["reason"],
                          "table_requires_review")
 
+    def test_indented_code_table_does_not_count_as_rendered_table(self):
+        prose, table = markdown().split(b"| Year", 1)
+        for indent in (b"    ", b"\t", b"   \t"):
+            content = prose + b"\n".join(
+                indent + line if line else line
+                for line in (b"| Year" + table).split(b"\n"))
+            with self.subTest(indent=indent):
+                self.assertEqual(ACCEPTANCE.check_markdown(content)["reason"],
+                                 "table_requires_review")
+        # Up to three spaces still permit a top-level Markdown table.
+        for indent in (b"", b" ", b"   "):
+            content = prose + b"\n".join(
+                indent + line if line else line
+                for line in (b"| Year" + table).split(b"\n"))
+            with self.subTest(indent=indent):
+                self.assert_pass(ACCEPTANCE.check_markdown(content))
+
     def test_fenced_source_text_cannot_satisfy_table_only_output(self):
         prose, table = markdown().split(b"| Year", 1)
         content = b"```markdown\n" + prose + b"```\n\n| Year" + table

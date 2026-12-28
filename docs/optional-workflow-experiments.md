@@ -39,10 +39,11 @@ The module exposes two pure functions that receive bytes already collected by
 an authorized test runner. They do not read paths or execute tools:
 
 - `check_markdown(payload)`: verifies preservation of four fixed source markers
-  and a specific Markdown table, including year/value/unit relationships. Missing
+  and a specific top-level Markdown table, including year/value/unit relationships. Missing
   Unicode, swapped values, flattened units, or duplicate/conflicting tables return
   `not_verified`. Alternate valid representations such as HTML tables need manual
-  review; this is not a general Markdown parser or full document-fidelity test.
+  review, as do indented table rows (which could be verbatim code rather than a
+  rendered table); this is not a general Markdown parser or full document-fidelity test.
 - `check_gitleaks(payload, returncode=..., case=..., expected_file=...)`: verifies
   the clean JSON report or one synthetic canary finding with a distinct findings
   exit code of 10. The caller must derive `expected_file` from the authorized

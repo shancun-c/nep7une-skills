@@ -84,6 +84,13 @@ def check_markdown(payload):
         return _result(False, "missing_source_text")
     rows = []
     for line in lines:
+        # A run of four columns of indentation can be a verbatim code
+        # block, not a rendered table. Require the narrow top-level table
+        # form; indented/container representations need manual review.
+        expanded = line.expandtabs(4)
+        if expanded.startswith("    "):
+            rows.append(None)
+            continue
         line = line.strip()
         if not line.startswith("|") or not line.endswith("|"):
             rows.append(None)
