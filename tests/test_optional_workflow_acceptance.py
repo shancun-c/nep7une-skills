@@ -116,6 +116,25 @@ class OptionalWorkflowAcceptanceTests(unittest.TestCase):
             with self.subTest(content=content[:40]):
                 self.assert_unverified(ACCEPTANCE.check_markdown(content))
 
+    def test_inline_html_comments_cannot_supply_hidden_fixture_markers(self):
+        marker = ACCEPTANCE.REQUIRED_TEXT[0].encode("utf-8")
+        for hidden in (
+            b"Visible prose <!-- " + marker + b" -->",
+            b"Visible prose <!--\n" + marker + b"\n-->",
+            b"Visible prose <!-- first --> <!--\n" + marker + b"\n-->",
+            b"Visible prose <!-- first\n--> <!--\n" + marker + b"\n-->",
+        ):
+            with self.subTest(hidden=hidden):
+                content = markdown().replace(marker, hidden)
+                self.assertEqual(ACCEPTANCE.check_markdown(content)["reason"],
+                                 "missing_source_text")
+        # Unrelated comments on separate prose lines do not invalidate
+        # otherwise visible fixture evidence.
+        self.assert_pass(ACCEPTANCE.check_markdown(
+            b"Visible prose <!-- ignored -->\n\n" + markdown()))
+        self.assert_pass(ACCEPTANCE.check_markdown(
+            b"Visible prose <!-- ignored\n" + markdown() + b"-->\n" + markdown()))
+
     def test_comment_and_fence_markers_do_not_escape_each_other(self):
         for content in (
             b"<!--\n```\n-->\n" + markdown(),

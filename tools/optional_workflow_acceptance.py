@@ -47,14 +47,26 @@ def _decode(payload):
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
+def _comment_continues(line, opened):
+    """Track every opener/closer on a discarded comment-bearing line."""
+    pos = 0
+    while True:
+        token = "-->" if opened else "<!--"
+        found = line.find(token, pos)
+        if found < 0:
+            return opened
+        opened = not opened
+        pos = found + len(token)
+
+
 def _visible_fixture_lines(text):
-    """Ignore plain fences and top-level HTML comment blocks, not general Markdown."""
+    """Ignore plain fences and HTML-comment lines, not general Markdown."""
     fence = None
     comment = False
     for line in text.splitlines():
         match = _FENCE.fullmatch(line)
         if comment:
-            comment = "-->" not in line
+            comment = _comment_continues(line, True)
             yield ""
         elif fence is not None:
             if match:
@@ -62,11 +74,14 @@ def _visible_fixture_lines(text):
                 if run[0] == fence[0] and len(run) >= len(fence) and not tail.strip(" \t"):
                     fence = None
             yield ""
-        elif re.match(r"^ {0,3}<!--", line):
-            comment = "-->" not in line[line.index("<!--") + 4:]
-            yield ""
         elif match and (match[1][0] == "~" or "`" not in match[2]):
             fence = match[1]
+            yield ""
+        elif "<!--" in line:
+            # Conservative evidence rule: do not use comment-bearing lines
+            # even when the opener follows prose. Never join visible pieces
+            # across a comment to manufacture a text marker or table row.
+            comment = _comment_continues(line, False)
             yield ""
         else:
             yield line
