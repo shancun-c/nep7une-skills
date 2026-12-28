@@ -173,7 +173,9 @@ def check_gitleaks(payload, *, returncode, case, expected_file="canary.txt"):
         if not isinstance(report, list) or len(report) > 100:
             return _result(False, "invalid_report_shape")
         # Check decoded fields too, so JSON escapes cannot hide the fixture token.
-        if CANARY in json.dumps(report, ensure_ascii=False):
+        # Strict UTF-8 encoding also rejects lone surrogate escapes in
+        # decoded object keys, strings and nested metadata.
+        if CANARY.encode("utf-8") in json.dumps(report, ensure_ascii=False).encode("utf-8", "strict"):
             return _result(False, "unredacted_synthetic_canary")
     except (UnicodeError, ValueError, RecursionError):
         return _result(False, "invalid_report")
