@@ -55,7 +55,7 @@ an authorized test runner. They do not read paths or execute tools:
 The Gitleaks check requires the expected rule, exact source file label, line 2,
 and fully replaced synthetic `Secret`/`Match` values. It rejects known canary
 content anywhere in decoded JSON, non-null fragments, duplicate JSON keys,
-non-finite numbers, malformed/oversize inputs, scope mismatches, and error exits.
+non-finite numbers, unpaired Unicode surrogate escapes, malformed/oversize inputs, scope mismatches, and error exits.
 Its summary never includes report text, paths, metadata, or secret values.
 Unknown metadata is discarded, not certified as redacted. Do not publish the
 input report merely because the reduced summary passes.

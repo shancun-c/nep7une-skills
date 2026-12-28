@@ -233,6 +233,18 @@ class OptionalWorkflowAcceptanceTests(unittest.TestCase):
                         b'[{"Entropy":Infinity}]', b'not json', b'null', b'{}', b'[1]'):
             self.assert_unverified(ACCEPTANCE.check_gitleaks(payload, returncode=10, case="canary"))
 
+    def test_escaped_unpaired_surrogates_are_not_valid_report_text(self):
+        for metadata in ({"extra": "\ud800"}, {"extra": {"\udfff": "value"}},
+                         {"extra": ["\udfff"]}):
+            with self.subTest(metadata=metadata):
+                payload = json.dumps([dict(finding(), **metadata)]).encode("utf-8")
+                result = ACCEPTANCE.check_gitleaks(payload, returncode=10, case="canary")
+                self.assertEqual(result["reason"], "invalid_report")
+        # Paired escapes must decode to an ordinary Unicode scalar, not be
+        # rejected just because the JSON serializer emitted surrogate escapes.
+        payload = json.dumps([dict(finding(), extra="😀")]).encode("utf-8")
+        self.assert_pass(ACCEPTANCE.check_gitleaks(payload, returncode=10, case="canary"))
+
     def test_overflow_numbers_cannot_hide_in_otherwise_valid_report(self):
         for value in ("1e999", "-1e999", "9" * 200):
             payload = json.dumps([dict(finding(), Entropy="REPLACE_NUMBER")]).replace(
