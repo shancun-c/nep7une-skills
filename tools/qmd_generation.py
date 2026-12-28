@@ -108,6 +108,16 @@ def verify_fts(manifest, node):
     index=Path(manifest['index']['path'])
     with checked_index_snapshot(manifest) as db:
         db.execute('BEGIN')
+        # A regular table can imitate these rows and even accept the
+        # integrity-check INSERT as ordinary data. Require a main-schema
+        # virtual table with the FTS5 hidden command/rank columns before
+        # treating the command as evidence of an actual full-text index.
+        tables = list(db.execute("PRAGMA main.table_list('documents_fts')"))
+        columns = list(db.execute("PRAGMA main.table_xinfo('documents_fts')"))
+        hidden = {column[1] for column in columns if column[6] == 1}
+        if (len(tables) != 1 or tables[0][:3] != ('main', 'documents_fts', 'virtual')
+                or not {'documents_fts', 'rank'} <= hidden):
+            raise ValueError('documents_fts must be an FTS5 virtual table')
         # A small DB can expand into many repeated document bodies in a join.
         # Enforce the normalization budgets before retaining each row in Python,
         # including an early scope check for duplicate or unexpected paths.
