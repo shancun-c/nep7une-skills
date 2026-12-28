@@ -43,7 +43,10 @@ an authorized test runner. They do not read paths or execute tools:
   Unicode, swapped values, flattened units, or duplicate/conflicting tables return
   `not_verified`. Alternate valid representations such as HTML tables need manual
   review, as do indented table rows (which could be verbatim code rather than a
-  rendered table); this is not a general Markdown parser or full document-fidelity test.
+  rendered table). Comment-bearing lines (including inline comments) and comment
+  continuations are conservatively excluded from evidence; visible markers on
+  those lines need manual review. This is not a general Markdown parser or full
+  document-fidelity test.
 - `check_gitleaks(payload, returncode=..., case=..., expected_file=...)`: verifies
   the clean JSON report or one synthetic canary finding with a distinct findings
   exit code of 10. The caller must derive `expected_file` from the authorized
