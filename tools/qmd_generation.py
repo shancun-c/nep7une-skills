@@ -11,7 +11,7 @@ import time
 from contextlib import closing
 from .qmd_index_experiment import (identity, index_identity, verify_unchanged, reject_sidecars,
                                    checked_index_snapshot, metadata_identity, capture_metadata,
-                                   load_metadata)
+                                   load_metadata, BUILD_MAX_DOCUMENTS)
 from .qmd_keyword import _bounded_run, _read, _hash, _is_within
 
 # Matches the pinned 2.8.3 normalization contract, using JS Unicode Script
@@ -144,7 +144,11 @@ def verify_fts(manifest, node):
                 raise ValueError('indexed body differs from authorized source')
         expected_content=set(observed.values())
         stored=set()
-        for (body,) in db.execute('SELECT doc FROM content'):
+        for i,(body,) in enumerate(db.execute('SELECT doc FROM content'),1):
+            # The build audit limits stored rows too. Duplicate body values
+            # under different hash keys must not bypass the count budget.
+            if i>BUILD_MAX_DOCUMENTS:
+                raise ValueError('synthetic stored content budget exceeded')
             if not isinstance(body,str) or body not in expected_content:
                 raise ValueError('unexpected stored source content')
             stored.add(body)
