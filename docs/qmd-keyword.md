@@ -58,6 +58,9 @@ other non-symlink reparse points are refused before their targets are listed or
 hashed. Internal ordinary symlinks keep the existing safe-link contract. This
 detects observed entries, not concurrent parent replacements. It verifies FTS filepath/title/body normalization against the
 pinned QMD Unicode Script contract, and FTS integrity on an in-memory copy.
+The verifier requires the actual virtual-table shape with FTS5 hidden command/rank
+columns before issuing the integrity command; a regular table imitating stored
+rows cannot establish index integrity.
 Expected document bodies are grounded independently in manifest hashes AND
 re-read original/staged sources, never solely in the index's content table.
 Both scope inspection and FTS verification retain every active document even

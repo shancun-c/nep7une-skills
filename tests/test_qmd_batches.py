@@ -110,7 +110,9 @@ class MaterializationBudgetTests(unittest.TestCase):
             def __init__(self, db):
                 self.db=db
             def execute(self, query):
-                return Cursor(self.db.execute(query))
+                cursor = self.db.execute(query)
+                # Count document-join rows, not bounded schema introspection.
+                return Cursor(cursor) if 'FROM documents d' in query else cursor
         @contextmanager
         def observed_snapshot(manifest):
             with original(manifest) as db:
