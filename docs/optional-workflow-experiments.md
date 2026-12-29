@@ -43,7 +43,8 @@ an authorized test runner. They do not read paths or execute tools:
   Unicode, swapped values, flattened units, or duplicate/conflicting tables return
   `not_verified`. Alternate valid representations such as HTML tables need manual
   review, as do indented table rows (which could be verbatim code rather than a
-  rendered table). Comment-bearing lines (including inline comments) and comment
+  rendered table). Only LF, CRLF and CR delimit Markdown rows; other Unicode
+  separators and control characters do not count as row boundaries. Comment-bearing lines (including inline comments) and comment
   continuations are conservatively excluded from evidence; visible markers on
   those lines need manual review. This is not a general Markdown parser or full
   document-fidelity test.

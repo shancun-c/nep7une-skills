@@ -53,6 +53,20 @@ class OptionalWorkflowAcceptanceTests(unittest.TestCase):
     def test_markdown_preserves_text_and_table(self):
         self.assert_pass(ACCEPTANCE.check_markdown(markdown()))
 
+    def test_markdown_table_requires_actual_markdown_line_endings(self):
+        prose, table = markdown().decode("utf-8").split("| Year", 1)
+        # Python splitlines also accepts these characters, but none is a
+        # Markdown line ending. A visually wrapped single line is not a table.
+        for separator in ("\v", "\f", "\x1c", "\x85", "\u2028", "\u2029"):
+            content = (prose + ("| Year" + table).replace("\n", separator)).encode("utf-8")
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(ACCEPTANCE.check_markdown(content)["reason"],
+                                 "table_requires_review")
+        for separator in ("\n", "\r\n", "\r"):
+            with self.subTest(separator=repr(separator)):
+                self.assert_pass(ACCEPTANCE.check_markdown(
+                    markdown().decode("utf-8").replace("\n", separator).encode("utf-8")))
+
     def test_verbatim_markdown_dumps_do_not_count_as_conversion(self):
         for content in (
             b"```markdown\n" + markdown() + b"```\n",
