@@ -211,7 +211,11 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
     validate(repo, source, target, root, skill, collection)
     before = snapshot(target)
     package = snapshot(source, source_package=True)
-    if MARKER in package:
+    # Reserve the top-level metadata namespace in both file and directory
+    # form, regardless of case: the package may be installed on a
+    # case-insensitive filesystem even if built on a case-sensitive one.
+    if any(rel.split('/', 1)[0].casefold() == MARKER.casefold()
+           for rel in package):
         raise ValueError('Source contains reserved ownership marker.')
     old = {}
     if before:
