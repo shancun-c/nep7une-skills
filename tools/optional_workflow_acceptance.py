@@ -63,7 +63,10 @@ def _visible_fixture_lines(text):
     """Ignore plain fences and HTML-comment lines, not general Markdown."""
     fence = None
     comment = False
-    for line in text.splitlines():
+    # Markdown line boundaries are LF, CRLF or CR. Python splitlines()
+    # additionally treats control characters and Unicode separators as line
+    # endings; those must not manufacture rendered fixture table rows.
+    for line in re.split(r"\r\n|\r|\n", text):
         match = _FENCE.fullmatch(line)
         if comment:
             comment = _comment_continues(line, True)
