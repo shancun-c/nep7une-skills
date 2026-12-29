@@ -52,6 +52,46 @@ class CanvasJsonTests(unittest.TestCase):
         canvas["nodes"][0]["width"] = "TOKEN"
         self.assert_rejected(json.dumps(canvas).encode().replace(b'"TOKEN"', b'1e999'))
 
+    def test_integer_tokens_beyond_finite_canvas_number_range(self):
+        # JSON integer spelling may become Infinity in a browser even though
+        # Python's arbitrary precision decoder retained a mathematical integer.
+        for integer in (10**309, -(10**309)):
+            with self.subTest(integer_sign=integer > 0):
+                self.assert_rejected(encoded({"nested": [integer]}))
+        for field, integer in (("x", -(10**309)), ("width", 10**309)):
+            with self.subTest(field=field):
+                canvas = fixture()
+                canvas["nodes"][0][field] = integer
+                self.assert_rejected(json.dumps(canvas).encode("ascii"))
+
+    def test_cli_rejects_overflow_integer_before_reporting_or_repair(self):
+        for script, flags in (("verify-canvas-colors.py", []),
+                              ("fix-canvas-colors.py", ["--dry-run"]),
+                              ("fix-canvas-colors.py", [])):
+            with self.subTest(script=script, flags=flags), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "synthetic.canvas"
+                canvas = fixture()
+                if script.startswith("verify"):
+                    canvas["nodes"][0]["color"] = "4"  # Otherwise structurally valid.
+                canvas["nodes"][0]["x"] = 10**309
+                raw = json.dumps(canvas).encode("ascii")
+                path.write_bytes(raw)
+                proc = run_test_process([sys.executable, str(SCRIPTS / script)] +
+                                        flags + [str(path)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+                self.assertIn("finite", proc.stdout + proc.stderr)
+                self.assertNotIn("Traceback", proc.stdout + proc.stderr)
+                self.assertEqual(path.read_bytes(), raw)
+                self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_large_finite_integer_and_extension_preserve_bytes_in_backup(self):
+        raw = encoded({"number": 10**300})
+        self.path.write_bytes(raw)
+        result = fixer.fix_and_verify(self.path)
+        self.assertTrue(result["saved"], result)
+        self.assertEqual(Path(result["backup"]).read_bytes(), raw)
+        self.assertEqual(safety.parse_canvas(self.path.read_bytes())["extra"]["number"], 10**300)
+
     def test_unpaired_surrogates_in_values_and_keys(self):
         for text in ("\ud800", "\udfff", "prefix\ud800suffix"):
             for extra in (text, {text: "value"}, {"nested": [text]}):
@@ -109,7 +149,7 @@ class CanvasJsonTests(unittest.TestCase):
         cycle.append(cycle)
         dict_cycle = {}
         dict_cycle["self"] = dict_cycle
-        for extra in (math.inf, -math.inf, math.nan, "\ud800", {"\ud800": 1},
+        for extra in (10**309, -(10**309), math.inf, -math.inf, math.nan, "\ud800", {"\ud800": 1},
                       {1: "non-string key"}, deep, cycle, dict_cycle, (1, 2)):
             candidate = fixture()
             candidate["nodes"][0]["color"] = "4"

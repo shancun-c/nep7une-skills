@@ -71,9 +71,16 @@ def check_json_values(value):
         if isinstance(current, str):
             if any(0xD800 <= ord(char) <= 0xDFFF for char in current):
                 raise CanvasError("JSON strings must not contain unpaired surrogates")
-        elif isinstance(current, float):
-            if not math.isfinite(current):
-                raise CanvasError("JSON numbers must be finite")
+        elif isinstance(current, (int, float)) and not isinstance(current, bool):
+            # Obsidian consumes JSON numbers as binary64. An arbitrary-precision
+            # Python integer can overflow to Infinity on that boundary even
+            # when the JSON token has no exponent.
+            try:
+                finite = math.isfinite(current)
+            except OverflowError:
+                finite = False
+            if not finite:
+                raise CanvasError("JSON numbers must be finite in binary64 range")
         elif isinstance(current, (dict, list)):
             if depth >= MAX_JSON_DEPTH:
                 raise CanvasError(f"JSON nesting exceeds {MAX_JSON_DEPTH} containers")
