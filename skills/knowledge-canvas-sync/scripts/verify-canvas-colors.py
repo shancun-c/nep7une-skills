@@ -2,7 +2,7 @@
 """Read-only structural/color check using the same policy as the repair tool."""
 import argparse
 import sys
-from canvas_safety import CanvasError, parse_canvas, resolve_path, snapshot, validate
+from canvas_safety import CanvasError, configure_cli_output, parse_canvas, resolve_path, snapshot, validate
 
 
 def verify(canvas_path):
@@ -19,6 +19,7 @@ def verify(canvas_path):
 
 
 if __name__ == "__main__":
+    configure_cli_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("canvas_path", nargs="?")
     args = parser.parse_args()
