@@ -8,7 +8,7 @@ import argparse
 import copy
 import os
 import sys
-from canvas_safety import CanvasSaveError, CanvasError, encode_canvas, parse_canvas, resolve_path, save_canvas, snapshot, validate
+from canvas_safety import CanvasSaveError, CanvasError, configure_cli_output, encode_canvas, parse_canvas, resolve_path, save_canvas, snapshot, validate
 
 
 def fix_and_verify(canvas_path, dry_run=False):
@@ -85,6 +85,7 @@ def print_report(result):
 
 
 def main():
+    configure_cli_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("canvas_path", nargs="?")

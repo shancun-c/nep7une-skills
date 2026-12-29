@@ -56,6 +56,38 @@ class CanvasSafetyTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), self.original)
         self.assertEqual(len(list(self.path.parent.iterdir())), 1)
 
+    def test_legacy_console_can_report_unicode_repair_and_validation(self):
+        # An ASCII redirected console must not conceal a committed repair.
+        data = fixture()
+        data["nodes"][0]["id"] = "知识"
+        data["edges"][0]["toNode"] = "知识"
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.path.write_bytes(raw)
+        env = dict(os.environ, PYTHONIOENCODING="ascii:strict",
+                   PYTHONDONTWRITEBYTECODE="1")
+        def cli(script, *options):
+            return run_test_process([sys.executable, str(SCRIPTS / script),
+                                     *options, str(self.path)],
+                                    capture_output=True, env=env)
+        preview = cli("fix-canvas-colors.py", "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn(b"PREVIEW", preview.stdout)
+        self.assertEqual(self.path.read_bytes(), raw)
+        applied = cli("fix-canvas-colors.py")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertIn(b"SAVED", applied.stdout)
+        backups = list(self.path.parent.glob("*.backup-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), raw)
+        self.assertEqual(json.loads(self.path.read_bytes())["nodes"][0]["color"], "4")
+        invalid = json.loads(self.path.read_bytes())
+        invalid["nodes"][1]["id"] = "知识"
+        self.path.write_bytes(json.dumps(invalid).encode("utf-8"))
+        check = cli("verify-canvas-colors.py")
+        self.assertEqual(check.returncode, 1, check.stderr)
+        self.assertIn(b"duplicate id", check.stdout)
+        self.assertNotIn(b"Traceback", check.stderr)
+
     def test_success_backup_and_idempotence(self):
         result = fixer.fix_and_verify(self.path)
         self.assertTrue(result["saved"])

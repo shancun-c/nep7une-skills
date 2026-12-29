@@ -328,6 +328,14 @@ def save_canvas(canvas, path, original, original_stat):
             raise CanvasCleanupError(message, saved, backup_name if backup_ready else None) from primary
 
 
+def configure_cli_output():
+    """Keep legacy console encodings while ensuring Unicode diagnostics print."""
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if getattr(stream, "errors", None) == "strict":
+            stream.reconfigure(errors="backslashreplace")
+
+
 def resolve_path(argument=None):
     if argument:
         return argument
