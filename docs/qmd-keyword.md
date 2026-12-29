@@ -90,7 +90,9 @@ These checks detect observed changes; they do NOT lock other writers or prove a
 live QMD query used the verified view. That is why live query remains disabled.
 
 An atomic synthetic-only active pointer can select an accepted experimental
-generation for inspection. Verification rechecks expected generation, pointer,
+generation for inspection. Verification and sealed queries enforce the same private-state
+location rule as activation: state must be outside the source root, before reading
+the pointer or creating query copies. Verification rechecks expected generation, pointer,
 attestation/manifest identity, root/collection, sources, config/index, runtime and
 FTS. Evidence statuses remain explicitly experimental; nothing activates public
 search. Atomic visibility is not serialized multiwriter arbitration. Parent-dir
