@@ -39,6 +39,60 @@ class InstallSafety(unittest.TestCase):
         opts.update(kw)
         return mod.install(**opts)
 
+    def test_reserved_marker_namespace_refused_before_planning_or_staging(self):
+        # A package may not claim the installer's own top-level metadata
+        # pathname, including directory entries and portable case aliases.
+        for name in (mod.MARKER, mod.MARKER.upper()):
+            for kind in ('file', 'empty directory', 'populated directory'):
+                with self.subTest(name=name, kind=kind):
+                    entry = self.source / name
+                    if kind == 'file':
+                        entry.write_bytes(b'synthetic')
+                    else:
+                        entry.mkdir()
+                        if kind == 'populated directory':
+                            (entry / 'nested.md').write_bytes(b'synthetic')
+                    before = mod.snapshot(self.base)
+                    try:
+                        for dry_run in (True, False):
+                            with self.subTest(dry_run=dry_run), \
+                                    patch.object(mod.tempfile, 'mkdtemp', side_effect=AssertionError('unexpected staging')), \
+                                    self.assertRaisesRegex(ValueError, 'reserved ownership marker'):
+                                self.install(dry_run=dry_run)
+                            self.assertEqual(mod.snapshot(self.base), before)
+                    finally:
+                        if entry.is_dir():
+                            shutil.rmtree(entry)
+                        else:
+                            entry.unlink()
+
+    def test_cli_refuses_reserved_marker_directory_on_preview_and_update(self):
+        self.install()
+        entry = self.source / mod.MARKER
+        entry.mkdir()
+        (entry / 'nested.md').write_bytes(b'synthetic')
+        before = mod.snapshot(self.base)
+        for flags in (['--dry-run'], []):
+            with self.subTest(flags=flags):
+                result = run_test_process(
+                    [sys.executable, str(REPO / 'installers/safe-install.py'),
+                     '--repo', str(self.repo), '--source', str(self.source),
+                     '--target', str(self.target), '--root', str(self.root),
+                     '--skill', 'demo-skill', '--collection', 'collection', *flags],
+                     capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('reserved ownership marker', result.stderr)
+                self.assertNotIn('COPY:', result.stdout)
+                self.assertEqual(mod.snapshot(self.base), before)
+
+    def test_marker_name_in_nested_package_directory_is_not_reserved(self):
+        nested = self.source / 'references' / mod.MARKER
+        nested.write_bytes(b'ordinary nested fixture')
+        self.install(dry_run=True)
+        self.install()
+        self.assertEqual((self.target / 'references' / mod.MARKER).read_bytes(),
+                         b'ordinary nested fixture')
+
     def test_dry_run_creates_nothing(self):
         before = mod.snapshot(self.base)
         self.install(dry_run=True)

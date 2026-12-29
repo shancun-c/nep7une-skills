@@ -157,3 +157,8 @@ Canvas snapshots compare the initial path metadata, opened file, and final path
 metadata. A replacement or modification detected across these checks aborts
 verification/repair. This is a best-effort race detector, not a filesystem CAS
 or a hostile-filesystem sandbox; editors and sync writers must still be stopped.
+
+The package root reserves `.nep7une-install.json` for installer metadata.
+Neither files nor directories with this name (including case variants) may
+be packaged at the root; preview and install refuse before staging. Nested
+files with the same basename do not occupy that metadata pathname.
