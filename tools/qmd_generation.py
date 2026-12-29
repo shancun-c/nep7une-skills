@@ -260,7 +260,10 @@ def activate_synthetic(attestation, *, state_dir, root, collection):
 
 
 def verify_active(*,state_dir,root,collection,expected_generation,_expected_pointer=None):
-    state=Path(state_dir).resolve(strict=True);p=state/'active-synthetic.json'
+    state=Path(state_dir).resolve(strict=True)
+    if _is_within(state, Path(root).resolve(strict=True)):
+        raise ValueError('private state must be outside source root')
+    p=state/'active-synthetic.json'
     stamp,pointer=load_metadata(p,expected=_expected_pointer,label='active pointer')
     if pointer['generation']!=expected_generation:raise ValueError('active generation switched')
     ap=Path(pointer['attestation']['path'])
@@ -292,6 +295,8 @@ def search_sealed_synthetic(query, *, state_dir, root, collection, expected_gene
     from .qmd_keyword import _search_experiment
     root=Path(root).resolve(strict=True)
     state=Path(state_dir).resolve(strict=True)
+    if _is_within(state, root):
+        raise ValueError('private state must be outside source root')
     pointer_path=state/'active-synthetic.json'
     pointer_stamp,pointer=load_metadata(pointer_path,label='active pointer')
     a=verify_active(state_dir=state,root=root,collection=collection,expected_generation=expected_generation,
