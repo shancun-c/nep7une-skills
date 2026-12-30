@@ -71,8 +71,6 @@ skill_installed() {
   local skills_root="$1"
   local dependency_name="$2"
   local skill_file
-  local skill_dir
-  local dir_name
   local metadata_name
 
   if [[ ! -d "$skills_root" ]]; then
@@ -81,13 +79,7 @@ skill_installed() {
 
   # Preserve path bytes, including embedded and trailing newlines.
   while IFS= read -r -d '' skill_file; do
-    skill_dir="${skill_file%/*}"
-    dir_name="${skill_dir##*/}"
-
-    if [[ "$dir_name" == "$dependency_name" ]]; then
-      return 0
-    fi
-
+    # Directory spelling alone cannot attest the companion identity.
     # Read only a simple top-level name scalar from closed frontmatter.
     metadata_name="$(awk -v sq="'" '
       BEGIN { dq = sprintf("%c", 34) }
