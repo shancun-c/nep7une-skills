@@ -35,6 +35,53 @@ class NativePythonInstallation(unittest.TestCase):
                     marker = json.loads((target / '.nep7une-install.json').read_text(encoding='utf-8'))
                     self.assertEqual(marker['skill'], skill)
 
+    def test_custom_target_cannot_overlap_skills_or_backup_namespace(self):
+        # A custom target remains supported, but cannot contain the discovery
+        # root or collide with the private backup tree. Use only disposable
+        # paths and exercise the same helper the shell entrypoints call.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            skill = 'server-ops-skill'
+            normal_root = base / 'skills'
+            backup_root = base / '.nep7une-skill-backups'
+            cases = (
+                (base / skill, base / skill / 'skills'),
+                (backup_root / skill, normal_root),
+                (normal_root / skill, normal_root / skill / 'discovery' / 'skills'),
+                (backup_root / skill, backup_root),
+                (base / '.NEP7UNE-SKILL-BACKUPS' / skill, normal_root),
+                (base / skill, base / skill.upper() / 'skills'),
+            )
+            def invoke(target, root, dry_run=False):
+                command = [sys.executable, str(REPO / 'installers/safe-install.py'),
+                           '--repo', str(REPO), '--source', str(REPO / 'skills' / skill),
+                           '--target', str(target), '--root', str(root),
+                           '--skill', skill, '--collection', 'nep7une-skills']
+                return run_test_process(command + (['--dry-run'] if dry_run else []),
+                                        capture_output=True)
+            for candidate, discovery in cases:
+                for dry_run in (True, False):
+                    with self.subTest(target=candidate, root=discovery, dry_run=dry_run), \
+                            tempfile.TemporaryDirectory(dir=base) as scratch:
+                        scope = Path(scratch)
+                        target = scope / candidate.relative_to(base)
+                        root = scope / discovery.relative_to(base)
+                        result = invoke(target, root, dry_run)
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn(b'Installation refused:', result.stderr)
+                        self.assertIn(b'namespace', result.stderr)
+                        self.assertEqual(list(scope.iterdir()), [])
+
+            # Explicit, separate custom targets remain valid.
+            target = base / 'custom' / skill
+            result = invoke(target, normal_root, True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(target.exists())
+            for _ in range(2):
+                result = invoke(target, normal_root)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((target / 'SKILL.md').is_file())
+
     def test_install_status_survives_legacy_output_encoding(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = 'skills-\u6280\u80fd-\U0001f680'

@@ -57,6 +57,10 @@ backups are not a substitute for a vault backup.
   A missing, corrupt, or unexpected staged entry refuses the update while keeping
   the live target unchanged. This is a point-in-time check, not protection against
   concurrent writers or storage failures after verification.
+- A custom target must not contain the skills discovery root or overlap the
+  private backup namespace (including case and Unicode-normalization aliases).
+  Both preview and first installation reject these layouts before writing files,
+  even when no backup is needed yet.
 - Custom targets on another filesystem may be refused when directory rename
   cannot cross filesystems. Keep staging/backup/target on a compatible filesystem.
 
