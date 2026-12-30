@@ -14,6 +14,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import unicodedata
 import uuid
 
 MARKER = '.nep7une-install.json'
@@ -172,6 +173,26 @@ def verify_stage(stage, before, package, writes, marker_bytes):
         raise ValueError('Staged installation does not match the plan; original retained.')
 
 
+def namespace_contains(parent, child):
+    # Treat case/Unicode-normalization aliases conservatively even on a
+    # case-sensitive host: custom roots may live on a case-insensitive volume.
+    def parts(path):
+        return tuple(unicodedata.normalize('NFC', part).casefold()
+                     for part in path.parts)
+    prefix = parts(parent)
+    return parts(child)[:len(prefix)] == prefix
+
+
+def validate_namespaces(root, target):
+    backup = root.parent / '.nep7une-skill-backups'
+    if namespace_contains(target, root):
+        raise ValueError('Target must not contain the skills root namespace.')
+    if (namespace_contains(root, backup) or namespace_contains(backup, root)
+            or namespace_contains(target, backup) or namespace_contains(backup, target)):
+        raise ValueError('Backup namespace must be separate from skills root and target.')
+    return backup
+
+
 def validate(repo, source, target, root, skill, collection):
     if not SLUG.fullmatch(skill) or not SLUG.fullmatch(collection):
         raise ValueError('Skill and collection must be simple lowercase slugs.')
@@ -189,15 +210,14 @@ def validate(repo, source, target, root, skill, collection):
         raise ValueError(f'Target must be a dedicated directory named {skill}.')
     if target in (Path('/'), Path.home().resolve(), root, repo) or target in repo.parents or repo in target.parents:
         raise ValueError('Refusing a broad target or a path within the source checkout.')
+    validate_namespaces(root, target)
     if target.exists() and not target.is_dir():
         raise ValueError('Target is not a directory.')
 
 
 def check_backup_root(root, target):
-    backup_root = root.parent / '.nep7une-skill-backups'
+    backup_root = validate_namespaces(root, target)
     no_symlinks(backup_root)
-    if backup_root == root or root in backup_root.parents or target in backup_root.parents:
-        raise ValueError('Backup location must be outside the skills root and target.')
     if backup_root.exists() and not backup_root.is_dir():
         raise ValueError(f'Backup location is not a directory: {backup_root}')
     return backup_root
