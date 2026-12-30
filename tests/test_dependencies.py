@@ -177,6 +177,36 @@ class DependencyContracts(unittest.TestCase):
                     capture_output=True, text=True)
                 self.assertEqual(result.returncode, 1, result.stderr)
 
+    @unittest.skipUnless(shutil.which('bash'), 'Bash executable is required for shell integration')
+    def test_canonical_folder_cannot_override_companion_identity(self):
+        required = 'obsidian-canvas-creator'
+        for runtime in RUNTIMES:
+            with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                skills = root / 'skills'
+                for dep in self.declared()['knowledge-canvas-sync', runtime, 'required']:
+                    folder = skills / dep
+                    folder.mkdir(parents=True)
+                    (folder / 'SKILL.md').write_text(f'---\nname: {dep}\n---\n')
+                marker = skills / required / 'SKILL.md'
+                cmd = ['bash', str(ROOT / f'installers/install-{runtime}.sh'),
+                       '--skills-dir', str(skills), '--skill', 'knowledge-canvas-sync',
+                       '--dry-run']
+                for text in ('', '---\nname: different-companion\n---\n',
+                             f'---\nname: {required}\nname: different-companion\n---\n',
+                             f'---\nname: {required}\n'):
+                    with self.subTest(text=text):
+                        marker.write_text(text, encoding='utf-8')
+                        result = run_test_process(cmd, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                        self.assertIn('required missing: ' + required, result.stderr)
+                        self.assertFalse((skills / 'nep7une-skills').exists())
+                marker.write_text(f'---\nname: "{required}"\n---\n', encoding='utf-8')
+                result = run_test_process(cmd, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('required ok: ' + required, result.stdout)
+                self.assertFalse((skills / 'nep7une-skills').exists())
+
     @unittest.skipIf(os.name == 'nt', 'Windows filenames cannot contain line breaks')
     @unittest.skipUnless(shutil.which('bash'), 'Bash executable is required for shell integration')
     def test_dependency_path_with_line_breaks(self):
