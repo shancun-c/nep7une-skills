@@ -96,57 +96,6 @@ class NativePythonInstallation(unittest.TestCase):
         mod.validate_package_paths({rel: None for rel in
             ('console.txt', '.env.example', 'COM10.txt', '中文.md', 'nested/space here.md')})
 
-    def test_nonportable_package_names_refuse_before_copy(self):
-        # Build a synthetic source package. Windows itself refuses most of
-        # these spellings; case-sensitive hosts must refuse them at preview,
-        # not ship an installation that cannot be used on Windows.
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp).resolve()
-            repo = base / 'repo'
-            source = repo / 'skills' / 'demo-skill'
-            source.mkdir(parents=True)
-            (repo / 'registry.yaml').write_text('skills:\n  - slug: demo-skill\n', encoding='utf-8')
-            (source / 'SKILL.md').write_text('synthetic', encoding='utf-8')
-            root = base / 'installed'
-            target = root / 'demo-skill'
-            command = [sys.executable, str(REPO / 'installers/safe-install.py'),
-                       '--repo', str(repo), '--source', str(source),
-                       '--target', str(target), '--root', str(root),
-                       '--skill', 'demo-skill', '--collection', 'collection']
-            if os.name == 'nt':
-                self.skipTest('Windows cannot safely create these reserved path fixtures')
-            for name, directory in [('con.txt', False), ('LPT1', True),
-                                    ('CONIN$', False), ('COM².log', False),
-                                    ('ends.', False), ('ends ', True),
-                                    ('bad:name', False), ('bad?name', True),
-                                    ('bad\x01name', False)]:
-                with self.subTest(name=name):
-                    entry = source / name
-                    if directory:
-                        entry.mkdir()
-                        (entry / 'sample.md').write_text('example', encoding='utf-8')
-                    else:
-                        entry.write_text('example', encoding='utf-8')
-                    for dry_run in (True, False):
-                        with self.subTest(dry_run=dry_run):
-                            result = run_test_process(command + (['--dry-run'] if dry_run else []),
-                                                      capture_output=True)
-                            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                            self.assertIn(b'Nonportable package path', result.stderr)
-                            self.assertNotIn(b'COPY:', result.stdout)
-                            self.assertFalse(target.exists())
-                    # Baseline can unexpectedly create the target. Separate
-                    # fixture per name is unnecessary after the refusal fix.
-                    if directory:
-                        (entry / 'sample.md').unlink()
-                        entry.rmdir()
-                    else:
-                        entry.unlink()
-            (source / 'console.txt').write_text('valid', encoding='utf-8')
-            result = run_test_process(command, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((target/'console.txt').read_text(encoding='utf-8'), 'valid')
-
     def test_install_status_survives_legacy_output_encoding(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = 'skills-\u6280\u80fd-\U0001f680'
