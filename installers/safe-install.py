@@ -134,6 +134,21 @@ def snapshot(root, *, source_package=False):
     return result
 
 
+def validate_package_paths(package):
+    """Check source entries against Windows filename rules on every host."""
+    devices = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'}
+    devices.update(prefix + number for prefix in ('COM', 'LPT')
+                   for number in '123456789¹²³')
+    for rel in package:
+        for part in rel.rstrip('/').split('/'):
+            # A DOS device remains reserved with an extension. Win32 also
+            # ignores spaces immediately before that extension.
+            stem = part.split('.', 1)[0].rstrip(' ').upper()
+            if (part.endswith((' ', '.')) or stem in devices
+                    or any(ord(c) < 32 or c in '<>:"\\|?*' for c in part)):
+                raise ValueError(f'Nonportable package path: {rel!r}')
+
+
 def read_marker(path, expected):
     """Interpret only the ownership bytes hashed into the installation plan."""
     no_symlinks(path)
@@ -231,6 +246,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
     validate(repo, source, target, root, skill, collection)
     before = snapshot(target)
     package = snapshot(source, source_package=True)
+    validate_package_paths(package)
     # Reserve the top-level metadata namespace in both file and directory
     # form, regardless of case: the package may be installed on a
     # case-insensitive filesystem even if built on a case-sensitive one.

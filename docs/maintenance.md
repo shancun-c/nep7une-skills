@@ -31,6 +31,10 @@ backups are not a substitute for a vault backup.
 - Locally modified managed files cause refusal rather than silent overwrite.
   Permission-only edits are preserved. Unrelated files and legacy
   `references/canvas-state.md` are retained.
+- Package paths must be portable to Windows even when prepared on macOS
+  or Linux. Source names containing reserved DOS devices, forbidden
+  characters, control characters, or trailing dots/spaces are refused
+  before preview or staging. Nested ordinary filenames remain supported.
 - Generated Python `__pycache__` directories in the source are not copied or
   added to the ownership manifest. Existing installed cache files, like other
   obsolete or unrelated files, are retained.

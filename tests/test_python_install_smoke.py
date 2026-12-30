@@ -1,5 +1,6 @@
 """Native Python helper smoke tests; not shell/runtime integration certification."""
 import json
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -81,6 +82,19 @@ class NativePythonInstallation(unittest.TestCase):
                 result = invoke(target, normal_root)
                 self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((target / 'SKILL.md').is_file())
+
+    def test_portable_package_path_rules_on_native_host(self):
+        spec = importlib.util.spec_from_file_location(
+            'safe_install', REPO / 'installers/safe-install.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for rel in ('con.txt', 'nested/AUX.md', 'COM².log', 'LPT9/',
+                    'CONOUT$', 'NUL .txt', 'ends.', 'ends /file.md',
+                    'bad:name', 'bad?name', 'bad\\name', 'bad\x01name'):
+            with self.subTest(rel=rel), self.assertRaisesRegex(ValueError, 'Nonportable package path'):
+                mod.validate_package_paths({rel: None})
+        mod.validate_package_paths({rel: None for rel in
+            ('console.txt', '.env.example', 'COM10.txt', '中文.md', 'nested/space here.md')})
 
     def test_install_status_survives_legacy_output_encoding(self):
         with tempfile.TemporaryDirectory() as tmp:
