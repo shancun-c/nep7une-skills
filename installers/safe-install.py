@@ -306,6 +306,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
     validate_update_aliases(before, package)
     files = dict(old)
     writes = []
+    messages = []
     for rel, value in package.items():
         if rel.endswith('/') or rel == '.DS_Store':
             continue
@@ -316,7 +317,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
             if rel not in before:
                 raise ValueError(f'Target path alias differs from planned file: {rel}')
             if rel in STATE:
-                print(f'PRESERVE state: {rel}')
+                messages.append(f'PRESERVE state: {rel}')
                 continue
             current = before[rel][0]
             if current != value[0] and (rel not in old or old[rel] != current):
@@ -334,10 +335,21 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
                     raise ValueError(f'Target path alias differs from planned directory: {parent}')
         writes.append(rel)
         files[rel] = value[0]
-        print(f'{"KEEP" if before.get(rel, [None])[0] == value[0] else "COPY"}: {rel}')
-    print('Deletion policy: none. Unrelated and obsolete files are retained.')
+        messages.append(f'{"KEEP" if before.get(rel, [None])[0] == value[0] else "COPY"}: {rel}')
     up_to_date = bool(before) and files == old and all(
         before.get(rel, [None])[0] == package[rel][0] for rel in writes)
+    # Validate the bytes of the planned ownership manifest before promising
+    # COPY operations or creating staging/lock directories. A no-op reinstall
+    # retains the existing marker, so it need not serialize a replacement.
+    marker_bytes = None
+    if not up_to_date:
+        marker_bytes = (json.dumps({'schema': 1, 'skill': skill,
+            'collection': collection, 'files': files}, indent=2) + '\n').encode('utf-8')
+        if len(marker_bytes) > MAX_MARKER_BYTES:
+            raise ValueError('Ownership marker exceeds byte limit.')
+    for message in messages:
+        print(message)
+    print('Deletion policy: none. Unrelated and obsolete files are retained.')
     if target.exists() and not up_to_date:
         # An obstructed backup path makes this replacement impossible even
         # before any staging. Validate the same path during preview and install.
@@ -373,10 +385,6 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
             shutil.copy2(source / rel, dest)
             if rel in before:
                 os.chmod(dest, before[rel][1])  # Preserve local permission-only edits.
-        marker_bytes = (json.dumps({'schema': 1, 'skill': skill,
-            'collection': collection, 'files': files}, indent=2) + '\n').encode('utf-8')
-        if len(marker_bytes) > MAX_MARKER_BYTES:
-            raise ValueError('Ownership marker exceeds byte limit.')
         (stage / MARKER).write_bytes(marker_bytes)
         verify_stage(stage, before, package, writes, marker_bytes)
         if snapshot(target) != before or snapshot(source, source_package=True) != package:

@@ -343,6 +343,58 @@ class InstallSafety(unittest.TestCase):
             self.assertEqual((self.target / 'SKILL.md').read_text(), 'local edit')
         marker.write_bytes(original)
 
+    def test_planned_marker_byte_limit_matches_preview_and_install(self):
+        # Use a reduced byte cap to exercise the same production boundary
+        # without constructing a package containing hundreds of thousands of files.
+        for dry_run in (True, False):
+            with self.subTest(fresh=True, dry_run=dry_run), patch.object(mod, 'MAX_MARKER_BYTES', 1):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    with self.assertRaisesRegex(ValueError, 'Ownership marker exceeds byte limit'):
+                        self.install(dry_run=dry_run)
+                self.assertNotIn('COPY:', output.getvalue())
+                self.assertFalse(self.root.exists())
+        self.install()
+        marker = self.target / mod.MARKER
+        original = marker.read_bytes()
+        (self.source / 'extra.md').write_bytes(b'new')
+        before = mod.snapshot(self.root)
+        for dry_run in (True, False):
+            with self.subTest(fresh=False, dry_run=dry_run), patch.object(
+                    mod, 'MAX_MARKER_BYTES', len(original)):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    with self.assertRaisesRegex(ValueError, 'Ownership marker exceeds byte limit'):
+                        self.install(dry_run=dry_run)
+                self.assertNotIn('COPY:', output.getvalue())
+                self.assertEqual(mod.snapshot(self.root), before)
+                self.assertFalse((self.root.parent / '.nep7une-skill-backups').exists())
+        self.install()
+        self.assertEqual((self.target / 'extra.md').read_bytes(), b'new')
+
+    def test_cli_marker_budget_and_compact_noop(self):
+        argv = ['safe-install.py', '--repo', str(self.repo), '--source', str(self.source),
+                '--target', str(self.target), '--root', str(self.root),
+                '--skill', 'demo-skill', '--collection', 'collection']
+        with patch.object(mod, 'MAX_MARKER_BYTES', 1), patch.object(sys, 'argv', argv + ['--dry-run']):
+            output, error = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(error):
+                self.assertEqual(mod.main(), 1)
+            self.assertIn('Ownership marker exceeds byte limit', error.getvalue())
+            self.assertNotIn('COPY:', output.getvalue())
+            self.assertFalse(self.root.exists())
+        self.install()
+        marker = self.target / mod.MARKER
+        compact = json.dumps(json.loads(marker.read_bytes()), separators=(',', ':')).encode('utf-8')
+        marker.write_bytes(compact)
+        before = mod.snapshot(self.root)
+        with patch.object(mod, 'MAX_MARKER_BYTES', len(compact)):
+            for flags in (['--dry-run'], []):
+                with patch.object(sys, 'argv', argv + flags):
+                    self.assertEqual(mod.main(), 0)
+                self.assertEqual(mod.snapshot(self.root), before)
+                self.assertEqual(marker.read_bytes(), compact)
+
     def test_marker_capture_refuses_oversize_before_open_and_deep_json(self):
         self.install()
         marker = self.target / mod.MARKER
