@@ -109,6 +109,64 @@ class NativePythonInstallation(unittest.TestCase):
                 mod.validate_package_paths(dict.fromkeys(paths))
         mod.validate_package_paths(dict.fromkeys(('A/', 'A/a.md', 'B/', 'B/a.md', '中文.md')))
 
+    def test_portable_update_aliases_without_native_fs_assumptions(self):
+        spec = importlib.util.spec_from_file_location(
+            'safe_install', REPO / 'installers/safe-install.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for existing, new in (('Local.md', 'local.md'),
+                              ('Examples/', 'examples/new.md'),
+                              ('Mixed', 'mixed/new.md'),
+                              ('Café.md', 'Cafe\u0301.md'),
+                              ('Example/', 'example')):
+            with self.subTest(existing=existing, new=new), self.assertRaisesRegex(ValueError, 'path alias'):
+                mod.validate_update_aliases({existing: None}, {new: None})
+        # Exact match, unused source empty directory, and unrelated pre-existing
+        # aliases do not justify discarding or refusing local user files.
+        mod.validate_update_aliases(dict.fromkeys(('same.md', 'unused/', 'Old.md', 'old.md')),
+                                    dict.fromkeys(('same.md', 'Unused/', 'new.md')))
+
+    def test_update_refuses_portable_alias_with_preserved_local_path(self):
+        # Source and target each contain only valid filenames; the collision
+        # appears when a non-pruning update combines both trees.
+        for local, incoming in (('Local.md', 'local.md'),
+                                ('Examples/own.md', 'examples/new.md'),
+                                ('Mixed', 'mixed/new.md'),
+                                ('Café.md', 'Cafe\u0301.md')):
+            with self.subTest(local=local, incoming=incoming), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp).resolve()
+                repo = base / 'repo'
+                source = repo / 'skills' / 'demo-skill'
+                source.mkdir(parents=True)
+                (repo / 'registry.yaml').write_text('skills:\n  - slug: demo-skill\n', encoding='utf-8')
+                (source / 'SKILL.md').write_bytes(b'v1')
+                root = base / 'skills'
+                target = root / 'demo-skill'
+                command = [sys.executable, str(REPO / 'installers/safe-install.py'),
+                           '--repo', str(repo), '--source', str(source),
+                           '--target', str(target), '--root', str(root),
+                           '--skill', 'demo-skill', '--collection', 'collection']
+                self.assertEqual(run_test_process(command, capture_output=True).returncode, 0)
+                existing = target / local
+                existing.parent.mkdir(parents=True, exist_ok=True)
+                existing.write_bytes(b'local')
+                new = source / incoming
+                new.parent.mkdir(parents=True, exist_ok=True)
+                new.write_bytes(b'incoming')
+                (source / 'SKILL.md').write_bytes(b'v2')
+                marker = (target / '.nep7une-install.json').read_bytes()
+                for flags in (['--dry-run'], []):
+                    with self.subTest(flags=flags):
+                        result = run_test_process(command + flags, capture_output=True)
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn(b'path alias', result.stderr)
+                        self.assertNotIn(b'COPY:', result.stdout)
+                        self.assertEqual(existing.read_bytes(), b'local')
+                        self.assertEqual((target / 'SKILL.md').read_bytes(), b'v1')
+                        self.assertEqual((target / '.nep7une-install.json').read_bytes(), marker)
+                        self.assertFalse((base / '.nep7une-skill-backups').exists())
+                        self.assertEqual(list(root.iterdir()), [target])
+
     def test_install_status_survives_legacy_output_encoding(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = 'skills-\u6280\u80fd-\U0001f680'
