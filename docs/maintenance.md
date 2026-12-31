@@ -28,6 +28,9 @@ backups are not a substitute for a vault backup.
 - A fresh target may be absent or an empty dedicated directory.
 - A nonempty target must have a valid `.nep7une-install.json` ownership manifest.
   Do not create or edit a manifest to bypass ownership protection.
+  A replacement manifest is checked against the 16 MiB byte limit before
+  printing the copy plan or staging, in both preview and installation. An
+  unchanged installation retains its existing marker without rewriting it.
 - Locally modified managed files cause refusal rather than silent overwrite.
   Permission-only edits are preserved. Unrelated files and legacy
   `references/canvas-state.md` are retained.
