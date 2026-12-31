@@ -134,6 +134,11 @@ def snapshot(root, *, source_package=False):
     return result
 
 
+def portable_path_key(rel):
+    return tuple(unicodedata.normalize('NFC', part).casefold()
+                 for part in rel.rstrip('/').split('/'))
+
+
 def validate_package_paths(package):
     """Check source entries against Windows filename rules on every host."""
     devices = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'}
@@ -143,8 +148,7 @@ def validate_package_paths(package):
     for rel in package:
         # Source snapshots include directory entries, so aliases in ancestor
         # components are caught even when their leaf filenames differ.
-        key = tuple(unicodedata.normalize('NFC', part).casefold()
-                    for part in rel.rstrip('/').split('/'))
+        key = portable_path_key(rel)
         if key in seen:
             raise ValueError(f'Nonportable package path alias: {seen[key]!r} and {rel!r}')
         seen[key] = rel
@@ -155,6 +159,31 @@ def validate_package_paths(package):
             if (part.endswith((' ', '.')) or stem in devices
                     or any(ord(c) < 32 or c in '<>:"\\|?*' for c in part)):
                 raise ValueError(f'Nonportable package path: {rel!r}')
+
+
+def validate_update_aliases(before, package):
+    """Check new files and necessary parent directories against retained paths.
+
+    Native Path.exists checks cannot detect portable aliases on case-sensitive
+    filesystems. Do not reject unrelated existing local content that the
+    non-pruning installer does not touch.
+    """
+    retained = {}
+    for rel in before:
+        retained.setdefault(portable_path_key(rel), []).append(rel)
+    planned = set()
+    for rel in package:
+        if rel.endswith('/') or rel == '.DS_Store':
+            continue
+        planned.add(rel)
+        for parent in Path(rel).parents:
+            if parent == Path('.'):
+                break
+            planned.add(parent.as_posix() + '/')
+    for rel in sorted(planned):
+        for existing in retained.get(portable_path_key(rel), ()):
+            if existing != rel and existing.rstrip('/') != rel.rstrip('/'):
+                raise ValueError(f'Target path alias: {existing!r} conflicts with {rel!r}')
 
 
 def read_marker(path, expected):
@@ -274,6 +303,7 @@ def install(repo, source, target, root, skill, collection, dry_run=False):
         old = meta.get('files')
         if not isinstance(old, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in old.items()):
             raise ValueError('Invalid managed-file manifest.')
+    validate_update_aliases(before, package)
     files = dict(old)
     writes = []
     for rel, value in package.items():
