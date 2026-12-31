@@ -139,7 +139,15 @@ def validate_package_paths(package):
     devices = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'}
     devices.update(prefix + number for prefix in ('COM', 'LPT')
                    for number in '123456789¹²³')
+    seen = {}
     for rel in package:
+        # Source snapshots include directory entries, so aliases in ancestor
+        # components are caught even when their leaf filenames differ.
+        key = tuple(unicodedata.normalize('NFC', part).casefold()
+                    for part in rel.rstrip('/').split('/'))
+        if key in seen:
+            raise ValueError(f'Nonportable package path alias: {seen[key]!r} and {rel!r}')
+        seen[key] = rel
         for part in rel.rstrip('/').split('/'):
             # A DOS device remains reserved with an extension. Win32 also
             # ignores spaces immediately before that extension.

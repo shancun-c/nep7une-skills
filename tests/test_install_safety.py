@@ -90,6 +90,32 @@ class InstallSafety(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((target/'console.txt').read_text(encoding='utf-8'), 'valid')
 
+    def test_cli_case_aliases_refuse_before_copy(self):
+        # Exercise a real colliding tree on case-sensitive hosts. Native
+        # rule tests independently cover these paths on macOS/Windows.
+        source = self.source.resolve()
+        first = source / 'Examples'
+        first.mkdir()
+        if (source / 'examples').exists():
+            self.skipTest('case-insensitive temporary filesystem')
+        (first / 'a.md').write_bytes(b'a')
+        second = source / 'examples'
+        second.mkdir()
+        (second / 'b.md').write_bytes(b'b')
+        before = mod.snapshot(self.base)
+        for flags in (['--dry-run'], []):
+            with self.subTest(flags=flags):
+                result = run_test_process(
+                    [sys.executable, str(REPO / 'installers/safe-install.py'),
+                     '--repo', str(self.repo), '--source', str(source),
+                     '--target', str(self.target), '--root', str(self.root),
+                     '--skill', 'demo-skill', '--collection', 'collection', *flags],
+                    capture_output=True)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(b'path alias', result.stderr)
+                self.assertNotIn(b'COPY:', result.stdout)
+                self.assertEqual(mod.snapshot(self.base), before)
+
     def test_reserved_marker_namespace_refused_before_planning_or_staging(self):
         # A package may not claim the installer's own top-level metadata
         # pathname, including directory entries and portable case aliases.

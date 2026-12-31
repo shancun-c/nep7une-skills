@@ -96,6 +96,19 @@ class NativePythonInstallation(unittest.TestCase):
         mod.validate_package_paths({rel: None for rel in
             ('console.txt', '.env.example', 'COM10.txt', '中文.md', 'nested/space here.md')})
 
+    def test_portable_package_namespace_collision_rules(self):
+        spec = importlib.util.spec_from_file_location(
+            'safe_install', REPO / 'installers/safe-install.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        # Model real snapshot entries independently of the host filesystem.
+        for paths in (('A.md', 'a.md'), ('A/', 'a/'), ('A/', 'a'),
+                      ('nested/', 'nested/été.md', 'nested/e\u0301te\u0301.md'),
+                      ('A/', 'A/a.md', 'a/', 'a/b.md')):
+            with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, 'path alias'):
+                mod.validate_package_paths(dict.fromkeys(paths))
+        mod.validate_package_paths(dict.fromkeys(('A/', 'A/a.md', 'B/', 'B/a.md', '中文.md')))
+
     def test_install_status_survives_legacy_output_encoding(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = 'skills-\u6280\u80fd-\U0001f680'
