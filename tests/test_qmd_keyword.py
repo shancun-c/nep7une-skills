@@ -250,6 +250,36 @@ class QmdTests(unittest.TestCase):
         result = m.search('keyword', root=self.root, files=['a.md'])
         self.assertEqual(result['hits'], [{'file': 'a.md', 'line': 1, 'text': source}])
 
+    def test_in_range_qmd_citation_requires_matching_source_line(self):
+        source = 'intro\r\ncontext\r\nKEYWORD target\r\nclosing'
+        (self.root / 'a.md').write_bytes(source.encode('utf-8'))
+        snapshot = {'a.md': m._hash(source)}
+        literal = m.search('keyword', root=self.root, files=['a.md'])
+        self.assertEqual(literal['hits'][0]['line'], 3)
+        for line in (1, 2, 4, 3):
+            with self.subTest(line=line):
+                def runner(*args, **kwargs):
+                    return SimpleNamespace(stdout=json.dumps(
+                        [{'file': 'qmd://authorized/a.md', 'line': line,
+                          'snippet': 'keyword fabricated evidence'}]))
+                result = self.run_search(runner=runner, indexed_hashes=snapshot)
+                self.assertEqual(result['hits'], literal['hits'])
+                if line == 3:
+                    self.assertEqual(result['mode'], 'qmd-keyword')
+                else:
+                    self.assertEqual(result['reason'], 'qmd-failed-or-source-unverified')
+
+    def test_qmd_result_without_literal_match_falls_back_to_empty(self):
+        source = 'synthetic unrelated text'
+        (self.root / 'a.md').write_bytes(source.encode('utf-8'))
+        result = self.run_search(
+            runner=lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps(
+                [{'file': 'qmd://authorized/a.md', 'line': 1, 'snippet': 'keyword'}])),
+            indexed_hashes={'a.md': m._hash(source)})
+        self.assertEqual(result['mode'], 'literal')
+        self.assertEqual(result['reason'], 'qmd-failed-or-source-unverified')
+        self.assertEqual(result['hits'], [])
+
     def test_mixed_endings_and_terminal_newline_do_not_shift_citations(self):
         source = 'intro\r\n\rkeyword target\n'
         (self.root / 'a.md').write_bytes(source.encode('utf-8'))
