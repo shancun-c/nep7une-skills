@@ -197,6 +197,11 @@ not cross-platform acceptance. Two identified causes are addressed here:
   normalizes source newlines. Citation line numbers count physical Markdown
   source lines (LF, CRLF, or CR), not rendered positions. Unicode separator
   characters inside a line do not advance its citation number.
+  The experimental QMD adapter requires the cited physical line itself to
+  contain the case-folded literal query, not merely an in-range line or a
+  matching snippet. Otherwise it returns fresh explicit-scope literal fallback.
+  This intentionally does not certify stemming, token-only, or semantic
+  matches; public QMD activation remains blocked.
 
 The final Windows rerun below supersedes this stage. These fixes do not enable any public QMD path,
 read real vaults, or change the experimental deployment boundary.

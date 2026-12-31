@@ -325,6 +325,11 @@ def _search_experiment(query: str, *, root: Path, files: List[str], enabled: boo
             lines = _source_lines(original)
             if line > len(lines):
                 raise ValueError('source line unavailable')
+            # A valid index hash and in-range line alone do not establish
+            # that the citation actually supports a literal keyword query.
+            # Do not guess at another line or trust search-engine snippets.
+            if query.casefold() not in lines[line - 1].casefold():
+                raise ValueError('source line does not contain literal query')
             if name not in seen:
                 hits.append({'file': name, 'line': line, 'text': '\n'.join(lines[max(0,line-2):line+1])})
                 seen.add(name)
