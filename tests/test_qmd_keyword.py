@@ -196,6 +196,61 @@ class QmdTests(unittest.TestCase):
         result = self.run_search(runner=lambda *a, **kw: SimpleNamespace(stdout=payload))
         self.assertEqual(result['reason'], 'qmd-failed-or-source-unverified')
 
+    def test_experimental_uri_refuses_lossy_or_ambiguous_decoding(self):
+        # A lossy decoder can map a malformed URI to an existing allowed note.
+        # All original text really contains the keyword, so the citation-line
+        # verifier cannot distinguish these aliases on its own.
+        from urllib.parse import quote
+        for name, malformed in (
+                ("replacement-\ufffd.md", "replacement-%FF.md"),
+                ("replacement-\ufffd.md", "replacement-%E2%82.md"),
+                ("literal-%zz.md", "literal-%zz.md"),
+                ("literal-%.md", "literal-%.md"),
+                ("a.md", "a\t.md"),
+                ("a.md", "a\n.md"),
+                ("a.md", "/a.md"),
+                ("a.md", "a.md?"),
+                ("a.md", "a.md#")):
+            with self.subTest(malformed=malformed):
+                body = "keyword\n"
+                (self.root / name).write_bytes(body.encode("utf-8"))
+                options = dict(files=[name], indexed_hashes={name: m._hash(body)})
+                def respond(path):
+                    return lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps(
+                        [{"file": "qmd://authorized/" + path, "line": 1}]))
+                legitimate = self.run_search(runner=respond(quote(name)), **options)
+                self.assertEqual(legitimate["mode"], "qmd-keyword")
+                self.assertEqual(legitimate["hits"][0]["file"], name)
+                result = self.run_search(runner=respond(malformed), **options)
+                self.assertEqual(result["reason"], "qmd-failed-or-source-unverified")
+                self.assertEqual(result["hits"], m.search(
+                    "keyword", root=self.root, files=[name])["hits"])
+
+    def test_experimental_uri_refuses_prefix_stripped_by_urlsplit(self):
+        for citation in (" qmd://authorized/a.md", "\tqmd://authorized/a.md",
+                         "\x01qmd://authorized/a.md"):
+            with self.subTest(citation=citation):
+                result = self.run_search(runner=lambda *a, **kw: SimpleNamespace(
+                    stdout=json.dumps([{"file": citation, "line": 2}])))
+                self.assertEqual(result["reason"], "qmd-failed-or-source-unverified")
+                self.assertEqual(result["hits"], m.search(
+                    "keyword", root=self.root, files=["a.md"])["hits"])
+
+    def test_actual_synthetic_child_invalid_uri_falls_back(self):
+        name = "replacement-\ufffd.md"
+        body = "keyword\n"
+        (self.root / name).write_bytes(body.encode("utf-8"))
+        payload = json.dumps([{"file": "qmd://authorized/replacement-%FF.md",
+                               "line": 1}])
+        def runner(*args, **kwargs):
+            return m._bounded_run([sys.executable, "-c", "print(" + repr(payload) + ")"],
+                                  **kwargs)
+        result = self.run_search(files=[name], indexed_hashes={name: m._hash(body)},
+                                 runner=runner)
+        self.assertEqual(result["reason"], "qmd-failed-or-source-unverified")
+        self.assertEqual(result["hits"], m.search("keyword", root=self.root,
+                                                  files=[name])["hits"])
+
     def test_empty_not_failure(self):
         x=self.run_search(runner=lambda *a,**k:SimpleNamespace(stdout='[]'));self.assertEqual(x['mode'],'qmd-keyword');self.assertEqual(x['hits'],[])
     def test_race_does_not_serve_old_source(self):
