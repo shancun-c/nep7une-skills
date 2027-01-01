@@ -414,4 +414,9 @@ The private synthetic query adapter checks the UTF-8 response byte budget,
 rejects repeated JSON object keys (including nested fields), nonfinite
 numbers and excessive JSON nesting. Malformed responses fall back to freshly
 read explicitly authorized source text, rather than reporting a QMD citation
-from a last-key-wins parse. This does not enable QMD in public search.
+from a last-key-wins parse. Citation URI paths are decoded once using strict
+UTF-8; malformed percent escapes, raw control characters, extra leading path
+slashes and unescaped query or fragment delimiters are refused rather than
+silently normalized into an authorized filename. Legitimate Unicode names and
+encoded percent signs remain supported. This does not enable QMD in public
+search.

@@ -312,9 +312,21 @@ def _search_experiment(query: str, *, root: Path, files: List[str], enabled: boo
         for row in rows:
             if not isinstance(row, dict) or not isinstance(row.get('file'), str):
                 raise ValueError('invalid result')
-            uri = urlsplit(row['file'])
-            name = unquote(uri.path.lstrip('/'))
-            if uri.scheme != 'qmd' or uri.netloc != collection or uri.query or uri.fragment or name not in documents:
+            citation = row['file']
+            # urlsplit silently removes some raw control characters and
+            # unquote defaults to replacement decoding for invalid UTF-8.
+            # Neither may turn malformed evidence into an authorized name.
+            if (citation[:6].lower() != 'qmd://'
+                    or any(ord(char) < 32 or ord(char) == 127 for char in citation)
+                    or '?' in citation or '#' in citation):
+                raise ValueError('invalid citation URI')
+            uri = urlsplit(citation)
+            if (uri.scheme != 'qmd' or uri.netloc != collection
+                    or not uri.path.startswith('/') or uri.path.startswith('//')
+                    or re.search(r'%(?![0-9a-fA-F]{2})', uri.path)):
+                raise ValueError('invalid citation URI')
+            name = unquote(uri.path[1:], errors='strict')
+            if name not in documents:
                 raise ValueError('out-of-scope result')
             line = row.get('line')
             if type(line) is not int or line < 1:
