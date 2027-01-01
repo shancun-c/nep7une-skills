@@ -38,9 +38,25 @@ def require_checkout_root():
         raise RuntimeError('Validation must run from the Git checkout root, not a nested directory.')
 
 
+def candidate_head():
+    """Observe a clean checkout identity, without changing the checkout."""
+    require_checkout_root()
+    head = subprocess.check_output(
+        ['git', 'rev-parse', '--verify', 'HEAD'], env=checkout_git_env(),
+        timeout=10).strip()
+    dirty = subprocess.check_output(
+        ['git', 'status', '--porcelain=v1', '-z', '--untracked-files=all',
+         '--ignore-submodules=none'], env=checkout_git_env(), timeout=10)
+    if dirty:
+        raise RuntimeError('Release candidate requires a clean checkout (tracked and untracked files).')
+    return head
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=('posix', 'windows'), required=True)
+    parser.add_argument('--release-candidate', action='store_true',
+                        help='require a clean, unchanged Git HEAD before and after tests')
     args = parser.parse_args()
     if (args.profile == 'windows') != (os.name == 'nt'):
         parser.error('profile must match the native operating system')
@@ -52,6 +68,7 @@ def main():
         if not shutil.which('git'):
             raise RuntimeError('Git is required to identify the checkout')
         require_checkout_root()
+        candidate = candidate_head() if args.release_candidate else None
         subprocess.run(['git', 'rev-parse', 'HEAD'], check=True,
                        env=checkout_git_env(), timeout=10)
         subprocess.run(['git', 'status', '--short'], check=True,
@@ -76,6 +93,8 @@ def main():
         result = unittest.TextTestRunner(verbosity=2, resultclass=CheckoutTestResult).run(suite)
         print('Profile {}: collected={}, passed={}, skipped={}'.format(
             args.profile, result.testsRun, result.passed, len(result.skipped)), flush=True)
+        if candidate is not None and candidate_head() != candidate:
+            raise RuntimeError('Release candidate HEAD changed during validation.')
         if not result.testsRun or not result.wasSuccessful():
             return 1
         if not result.passed:
@@ -84,6 +103,8 @@ def main():
         if args.profile == 'windows' and result.skipped:
             print('Windows acceptance requires all selected tests without skips.', file=sys.stderr)
             return 1
+        if candidate is not None:
+            print('Release candidate verified: ' + candidate.decode('ascii'), flush=True)
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print('Validation failed: ' + str(exc), file=sys.stderr)

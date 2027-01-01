@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Validate existing POSIX profile
         shell: bash
-        run: python3 tools/validate_checkout.py --profile posix
+        run: python3 tools/validate_checkout.py --profile posix --release-candidate
 
   windows:
     name: Windows native Python slices
@@ -30,7 +30,7 @@ jobs:
       # Native Python checks only; no Windows Bash claim.
       - name: Validate existing Windows profile
         shell: pwsh
-        run: python tools/validate_checkout.py --profile windows
+        run: python tools/validate_checkout.py --profile windows --release-candidate
 
   macos:
     name: macOS offline suite and Bash syntax
@@ -49,4 +49,4 @@ jobs:
           # mistaken for a symlink intentionally introduced by a test fixture.
           TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           export TMPDIR
-          python3 tools/validate_checkout.py --profile posix
+          python3 tools/validate_checkout.py --profile posix --release-candidate

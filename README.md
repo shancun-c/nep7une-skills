@@ -69,6 +69,9 @@ activation in real host runtimes, or workflows with live companions or vaults.
 
 Use the [platform evidence and release checklist](docs/support-and-acceptance.md)
 to separate local tests, skipped platforms, hosted CI, and runtime discovery.
+For a clean release candidate use `python3 tools/validate_checkout.py --profile posix --release-candidate`
+(or `--profile windows` with native Windows Python); this checks Git identity
+before and after the suite.
 
 From the repository root, run the offline tests and Bash syntax checks:
 
