@@ -138,6 +138,26 @@ source and fixture blobs. It did not run a full Windows suite, the Windows
 Bash matrix, a macOS test, or hosted CI. Treat this as dated evidence, not a
 claim about another revision.
 
+## Check a release candidate by Git identity
+
+From a clean disposable checkout, keep the output outside that checkout and
+run the existing native profile in strict acceptance mode:
+
+```sh
+python3 tools/validate_checkout.py --profile posix --release-candidate
+```
+
+On native Windows use `py -3 tools/validate_checkout.py --profile windows --release-candidate`.
+The strict flag refuses staged, unstaged and untracked changes (otherwise the
+normal development profile remains usable), checks the same clean HEAD again
+after the suite, and prints the verified commit only after successful profile
+acceptance. The hosted CI profiles also use this flag. A failure does not
+delete any source files or automatically reset a checkout. This is a Git
+status and commit identity check at two boundaries, not a filesystem lock,
+proof against transient concurrent changes, ignored files or modified Git
+index flags, or validation of release archive bytes. Use a trusted isolated
+checkout with no concurrent writers.
+
 ## Release review gates
 
 - [ ] Pin the base commit and reviewed candidate diff; exclude unrelated drafts.
