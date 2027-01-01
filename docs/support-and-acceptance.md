@@ -183,12 +183,13 @@ index. See [test scope and skips](../tests/README.md) and
 
 After review, use the full candidate commit and a destination outside the checkout:
 ```sh
-git archive --format=zip --output=/tmp/candidate.zip FULL_COMMIT
+git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=/tmp/candidate.zip FULL_COMMIT
 python3 tools/verify_release_zip.py /tmp/candidate.zip --commit FULL_COMMIT
 ```
 On Windows use an ordinary temporary path and native Python. This read-only
 check requires the root layout of a Git archive ZIP (no wrapper directory,
-export-ignore or export-subst transformations). It compares the commit
+export-ignore or export-subst transformations). The per-command Git options
+prevent platform-specific line-ending conversion during archive generation. It compares the commit
 comment, exact file membership, each Git blob, and executable mode metadata,
 then returns the archive's SHA-256, byte count, file count and executable
 paths. It refuses nonregular entries, wrong or duplicate paths, and files

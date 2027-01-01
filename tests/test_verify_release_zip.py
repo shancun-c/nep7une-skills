@@ -25,7 +25,8 @@ class ReleaseZipTests(unittest.TestCase):
         commit = git('rev-parse', 'HEAD').strip().decode('ascii')
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'candidate.zip'
-            git('archive', '--format=zip', '--output=' + str(source), commit)
+            git('-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                'archive', '--format=zip', '--output=' + str(source), commit)
             before = source.read_bytes()
             cmd = [sys.executable, *['-O'] * sys.flags.optimize, str(CLI)]
 
