@@ -148,6 +148,12 @@ claim about another revision.
       companion/runtime integration being claimed, with explicit authorization.
 - [ ] Validate the actual archive bytes if distributing an archive. Checkout
       tests alone do not validate packaging, executable modes, or archive layout.
+      For the GitHub source ZIP, run
+      `python tools/verify_release_zip.py --commit FULL_COMMIT_SHA path/to/source.zip`
+      in a trusted checkout containing that commit. Record the printed file
+      count and ZIP SHA-256. This checks exact tracked file bytes, layout, and
+      executable metadata without extracting or installing the ZIP; it is not
+      a signature check, installer test, or release approval.
 - [ ] Review the [maintenance and recovery guide](maintenance.md). Preserve
       valid local state; do not describe recoverable updates as atomic rollback.
 - [ ] Leave untested platforms/features explicitly unverified. Obtain native
