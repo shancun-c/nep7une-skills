@@ -77,7 +77,7 @@ class CheckoutRootTests(unittest.TestCase):
                      'test_install_path_aliases.py', 'test_qmd_staging_aliases.py',
                      'test_qmd_metadata_publication.py', 'test_qmd_active_content_scope.py',
                      'test_qmd_stored_content_budget.py', 'test_qmd_fts_schema.py',
-                     'test_qmd_private_state_scope.py')
+                     'test_qmd_private_state_scope.py', 'test_verify_release_zip.py')
             for name in names:
                 (tests / name).write_text('import unittest\nclass Fixture(unittest.TestCase):\n    def test_ok(self): pass\n', encoding='utf-8')
             for name in ('install-codex.sh', 'install-hermes.sh', 'install-openclaw.sh', 'lib.sh'):
