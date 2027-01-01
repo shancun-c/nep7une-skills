@@ -178,3 +178,23 @@ checkout with no concurrent writers.
 No command here configures a scheduler, SSH, a real vault, or an external search
 index. See [test scope and skips](../tests/README.md) and
 [isolated examples](examples.md) for their separate limits.
+
+### Verify the actual portable ZIP
+
+After review, use the full candidate commit and a destination outside the checkout:
+```sh
+git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=/tmp/candidate.zip FULL_COMMIT
+python3 tools/verify_release_zip.py /tmp/candidate.zip --commit FULL_COMMIT
+```
+On Windows use an ordinary temporary path and native Python. This read-only
+check requires the root layout of a Git archive ZIP (no wrapper directory,
+export-ignore or export-subst transformations). The per-command Git options
+prevent platform-specific line-ending conversion during archive generation. It compares the commit
+comment, exact file membership, each Git blob, and executable mode metadata,
+then returns the archive's SHA-256, byte count, file count and executable
+paths. It refuses nonregular entries, wrong or duplicate paths, and files
+not in the commit; it never extracts, installs, publishes, or signs anything.
+The 64 MiB cap is intentional for this repository. Run from a trusted
+isolated checkout and retain the receipt with the exact ZIP. This is not
+proof that a particular extractor preserves executable modes or that a
+runtime can discover the installed packages; test those separately.
