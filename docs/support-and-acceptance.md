@@ -198,3 +198,16 @@ The 64 MiB cap is intentional for this repository. Run from a trusted
 isolated checkout and retain the receipt with the exact ZIP. This is not
 proof that a particular extractor preserves executable modes or that a
 runtime can discover the installed packages; test those separately.
+
+The release ZIP regression now rehearses installation from a freshly generated,
+verified archive rather than from the Git checkout. Run
+`python3 -m unittest discover -s tests -p test_verify_release_zip.py -v`.
+The archive is extracted into a disposable directory, with POSIX permission
+metadata restored by the test. The three registered skills are previewed,
+installed and reinstalled through all three public Bash wrappers on POSIX
+(nine combinations); Windows exercises the native Python installer for all
+three skills. The rehearsal compares every installed file and ownership digest,
+retains a synthetic local file, checks that repeated install does not rewrite
+files, and verifies that neither the archive nor extracted source bytes change.
+No actual runtime is started, dependency checks are skipped, and this does not
+certify arbitrary ZIP extractors or native Windows Bash.
