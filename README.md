@@ -227,3 +227,20 @@ required companions, and the installed Canvas helper CLIs. These are packaging
 checks, **not** full Codex/Hermes/OpenClaw discovery or real Obsidian integration.
 The installers check companion presence, not version or behavior compatibility.
 `--skip-deps` bypasses those checks and never establishes runtime readiness.
+
+### Compare native release receipts
+
+After running the rehearsal against the same reviewed ZIP on macOS, Linux
+and Windows, retain the three JSON outputs and compare them:
+
+```sh
+python3 tools/aggregate_release_receipts.py candidate.zip --commit FULL_COMMIT mac.json linux.json windows.json
+```
+
+Exit 0 means all 21 expected installer combinations are present and match
+the exact verified archive; exit 2 reports valid but incomplete platform
+coverage (JSON includes missing platforms); exit 1 rejects invalid or
+mixed receipts without a success report. This checks receipt consistency,
+not authenticity or actual execution on a remote device; retain native
+logs separately. It does not check runtime activation or dependencies,
+publish a release, or install anything.
