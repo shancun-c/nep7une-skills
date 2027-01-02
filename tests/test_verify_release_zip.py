@@ -119,5 +119,72 @@ class ReleaseZipTests(unittest.TestCase):
             self.assertIn(b'ZIP commit comment', result.stderr)
 
 
+
+    def test_aggregate_exact_platform_coverage(self):
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')}
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(ROOT), *args], timeout=30, env=env)
+        commit = git('rev-parse', 'HEAD').strip().decode('ascii')
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            archive = base / 'candidate.zip'
+            git('-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                'archive', '--format=zip', '--output=' + str(archive), commit)
+            identity = json.loads(subprocess.check_output([sys.executable, str(CLI), str(archive),
+                                                           '--commit', commit], env=env))
+            # Synthetic cross-platform receipts test validation, not native execution.
+            with zipfile.ZipFile(archive) as z:
+                skills = ('knowledge-canvas-sync', 'obsidian-wiki-skill', 'server-ops-skill')
+                counts = {s: sum(n.startswith('skills/' + s + '/') and not n.endswith('/')
+                                 for n in z.namelist()) for s in skills}
+            receipts = []
+            for platform in ('Darwin', 'Linux', 'Windows'):
+                modes = ('native-python',) if platform == 'Windows' else ('codex', 'hermes', 'openclaw')
+                receipts.append(dict(schema=1, archive=identity, platform=platform, python='3.12.8',
+                                     dependencies_checked=False, runtime_activation_checked=False,
+                                     checks=[dict(installer=m, skill=s, files=counts[s],
+                                                  preview=True, install=True, reinstall=True)
+                                             for m in modes for s in skills]))
+            paths = [base / (r['platform'] + '.json') for r in receipts]
+            for path, receipt in zip(paths, receipts):
+                path.write_text(json.dumps(receipt), encoding='utf8')
+            def invoke(*files):
+                return subprocess.run([sys.executable, *['-O'] * sys.flags.optimize,
+                                       str(ROOT / 'tools/aggregate_release_receipts.py'), str(archive),
+                                       '--commit', commit, *map(str, files)], env=env,
+                                      capture_output=True, timeout=30)
+            complete = invoke(*paths)
+            self.assertEqual(complete.returncode, 0, complete.stderr)
+            report = json.loads(complete.stdout)
+            self.assertTrue(report['complete'])
+            self.assertEqual(report['combinations'], 21)
+            self.assertFalse(report['native_execution_authenticated'])
+            partial = invoke(paths[0], paths[2])
+            self.assertEqual(partial.returncode, 2, partial.stderr)
+            self.assertEqual(json.loads(partial.stdout)['missing_platforms'], ['Linux'])
+            self.assertFalse(json.loads(partial.stdout)['complete'])
+            self.assertEqual(invoke(paths[0], paths[0]).returncode, 1)
+            import copy
+            mutants = [
+                lambda r: r['archive'].update(sha256='0' * 64),
+                lambda r: r['archive'].update(commit='0' * len(commit)),
+                lambda r: r['checks'].pop(),
+                lambda r: r['checks'].__setitem__(0, r['checks'][1]),
+                lambda r: r['checks'][0].update(preview=1),
+                lambda r: r['checks'][0].update(files=999),
+                lambda r: r.update(runtime_activation_checked=True),
+            ]
+            for mutate in mutants:
+                with self.subTest(mutate=mutate):
+                    mutant = copy.deepcopy(receipts[2])
+                    mutate(mutant)
+                    paths[2].write_text(json.dumps(mutant), encoding='utf8')
+                    invalid = invoke(*paths)
+                    self.assertEqual(invalid.returncode, 1, invalid.stderr)
+                    self.assertEqual(invalid.stdout, b'')
+            paths[2].write_text(json.dumps(receipts[2])[:-1] + ', "schema": 1}', encoding='utf8')
+            self.assertEqual(invoke(*paths).returncode, 1)
+
+
 if __name__ == '__main__':
     unittest.main()
