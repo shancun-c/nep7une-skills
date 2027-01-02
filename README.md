@@ -244,3 +244,17 @@ mixed receipts without a success report. This checks receipt consistency,
 not authenticity or actual execution on a remote device; retain native
 logs separately. It does not check runtime activation or dependencies,
 publish a release, or install anything.
+
+The pull-request validation workflow now independently creates an uncompressed
+Git ZIP at the same checked-out candidate commit on each runner, rehearses
+the installers and combines the actual runner receipts in a final Linux job.
+No release is published. A digest mismatch fails the aggregation rather than
+claiming complete coverage. To reproduce locally:
+
+```sh
+python3 tools/rehearse_checkout.py --commit FULL_COMMIT > native-receipt.json
+python3 tools/rehearse_checkout.py --commit FULL_COMMIT --aggregate mac.json linux.json windows.json
+```
+
+Stored ZIPs avoid differences in compression implementations. The final
+receipt is a packaging rehearsal, not runtime or dependency verification.

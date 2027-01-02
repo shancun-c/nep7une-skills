@@ -185,6 +185,34 @@ class ReleaseZipTests(unittest.TestCase):
             paths[2].write_text(json.dumps(receipts[2])[:-1] + ', "schema": 1}', encoding='utf8')
             self.assertEqual(invoke(*paths).returncode, 1)
 
+    def test_stored_checkout_receipt_and_aggregate(self):
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')}
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(ROOT), *args], timeout=30, env=env)
+        commit = git('rev-parse', 'HEAD').strip().decode('ascii')
+        cmd = [sys.executable, *['-O'] * sys.flags.optimize,
+               str(ROOT / 'tools/rehearse_checkout.py'), '--commit', commit]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            archive = base / 'stored.zip'
+            git('-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+                'archive', '--format=zip', '-0', '--output=' + str(archive), commit)
+            result = subprocess.run(cmd, capture_output=True, timeout=120, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report['archive']['sha256'], hashlib.sha256(archive.read_bytes()).hexdigest())
+            receipt = base / 'receipt.json'
+            receipt.write_bytes(result.stdout)
+            partial = subprocess.run(cmd + ['--aggregate', str(receipt)],
+                                     capture_output=True, timeout=30, env=env)
+            self.assertEqual(partial.returncode, 2, partial.stderr)
+            self.assertEqual(json.loads(partial.stdout)['archive'], report['archive'])
+            self.assertIn(report['platform'], json.loads(partial.stdout)['platforms'])
+            invalid = subprocess.run(cmd + ['--aggregate', str(receipt), str(receipt)],
+                                     capture_output=True, timeout=30, env=env)
+            self.assertEqual(invalid.returncode, 1, invalid.stderr)
+            self.assertEqual(invalid.stdout, b'')
+
 
 if __name__ == '__main__':
     unittest.main()

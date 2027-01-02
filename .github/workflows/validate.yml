@@ -8,6 +8,8 @@ permissions:
 
 jobs:
   linux:
+    outputs:
+      receipt: ${{ steps.rehearsal.outputs.receipt }}
     name: Linux offline suite and Bash syntax
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -19,7 +21,17 @@ jobs:
         shell: bash
         run: python3 tools/validate_checkout.py --profile posix --release-candidate
 
+      - name: Rehearse exact stored candidate and retain receipt
+        id: rehearsal
+        shell: bash
+        run: |
+          receipt=$(python3 tools/rehearse_checkout.py --commit "$GITHUB_SHA")
+          printf '%s\n' "$receipt"
+          printf 'receipt=%s\n' "$receipt" >> "$GITHUB_OUTPUT"
+
   windows:
+    outputs:
+      receipt: ${{ steps.rehearsal.outputs.receipt }}
     name: Windows native Python slices
     runs-on: windows-2022
     timeout-minutes: 10
@@ -32,7 +44,18 @@ jobs:
         shell: pwsh
         run: python tools/validate_checkout.py --profile windows --release-candidate
 
+      - name: Rehearse exact stored candidate and retain receipt
+        id: rehearsal
+        shell: pwsh
+        run: |
+          $receipt = python tools/rehearse_checkout.py --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output $receipt
+          "receipt=$receipt" >> $env:GITHUB_OUTPUT
+
   macos:
+    outputs:
+      receipt: ${{ steps.rehearsal.outputs.receipt }}
     name: macOS offline suite and Bash syntax
     runs-on: macos-15
     timeout-minutes: 10
@@ -50,3 +73,33 @@ jobs:
           TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
           export TMPDIR
           python3 tools/validate_checkout.py --profile posix --release-candidate
+      - name: Rehearse exact stored candidate and retain receipt
+        id: rehearsal
+        shell: bash
+        run: |
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          receipt=$(python3 tools/rehearse_checkout.py --commit "$GITHUB_SHA")
+          printf '%s\n' "$receipt"
+          printf 'receipt=%s\n' "$receipt" >> "$GITHUB_OUTPUT"
+
+  candidate_receipts:
+    name: Aggregate exact native candidate receipts
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify all 21 installer combinations
+        shell: bash
+        env:
+          LINUX_RECEIPT: ${{ needs.linux.outputs.receipt }}
+          WINDOWS_RECEIPT: ${{ needs.windows.outputs.receipt }}
+          MACOS_RECEIPT: ${{ needs.macos.outputs.receipt }}
+        run: |
+          dir=$(mktemp -d)
+          printf '%s\n' "$LINUX_RECEIPT" > "$dir/linux.json"
+          printf '%s\n' "$WINDOWS_RECEIPT" > "$dir/windows.json"
+          printf '%s\n' "$MACOS_RECEIPT" > "$dir/macos.json"
+          python3 tools/rehearse_checkout.py --commit "$GITHUB_SHA" --aggregate "$dir/linux.json" "$dir/windows.json" "$dir/macos.json"
