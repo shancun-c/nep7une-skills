@@ -199,9 +199,18 @@ isolated checkout and retain the receipt with the exact ZIP. This is not
 proof that a particular extractor preserves executable modes or that a
 runtime can discover the installed packages; test those separately.
 
-The release ZIP regression now rehearses installation from a freshly generated,
-verified archive rather than from the Git checkout. Run
-`python3 -m unittest discover -s tests -p test_verify_release_zip.py -v`.
+Use the rehearsal CLI for the exact candidate ZIP (only from a trusted,
+reviewed commit; the extracted installers will be executed):
+```sh
+python3 tools/rehearse_release_zip.py /tmp/candidate.zip --commit FULL_COMMIT
+```
+It first copies the input into a private disposable directory, verifies that
+snapshot, then runs the native install matrix. A successful JSON receipt
+binds commit and ZIP SHA-256 to the platform, Python version and each successful
+preview/install/reinstall combination. A failure returns nonzero without a
+success receipt. Keep separate receipts per native platform; this is not a
+release publication command. The regression exercises this same CLI on a
+freshly generated ZIP.
 The archive is extracted into a disposable directory, with POSIX permission
 metadata restored by the test. The three registered skills are previewed,
 installed and reinstalled through all three public Bash wrappers on POSIX
