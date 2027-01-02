@@ -2,6 +2,7 @@
 """Make a deterministic stored Git ZIP and rehearse or aggregate it offline."""
 import argparse
 import json
+import os
 import hashlib
 import re
 from pathlib import Path
@@ -11,7 +12,7 @@ import tempfile
 import zipfile
 
 sys.dont_write_bytecode = True
-from verify_release_zip import git, require
+from verify_release_zip import ROOT, git, require
 from rehearse_release_zip import rehearse
 from aggregate_release_receipts import aggregate
 
@@ -32,8 +33,15 @@ def main():
         # Verify the archive against the exact commit before extracting it.
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp).resolve() / 'candidate.zip'
-            git('-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
-                'archive', '--format=zip', '-0', '--output=' + str(archive), args.commit)
+            # Git stores DOS timestamps in the local timezone. Use the
+            # portable POSIX UTC spelling in this subprocess only.
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')
+                   and k.upper() != 'TZ'}
+            env['TZ'] = 'UTC0'
+            subprocess.check_call(['git', '-C', str(ROOT), '-c', 'core.autocrlf=false',
+                                   '-c', 'core.eol=lf', 'archive', '--format=zip', '-0',
+                                   '--output=' + str(archive), args.commit],
+                                  env=env, timeout=30)
             with zipfile.ZipFile(archive) as z:
                 require(all(m.compress_type == zipfile.ZIP_STORED for m in z.infolist()),
                         'Expected stored ZIP entries')

@@ -195,16 +195,18 @@ class ReleaseZipTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             archive = base / 'stored.zip'
-            git('-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
-                'archive', '--format=zip', '-0', '--output=' + str(archive), commit)
-            result = subprocess.run(cmd, capture_output=True, timeout=120, env=env)
+            utc_env = dict(env, TZ='UTC0')
+            subprocess.check_call(['git', '-C', str(ROOT), '-c', 'core.autocrlf=false',
+                                   '-c', 'core.eol=lf', 'archive', '--format=zip', '-0',
+                                   '--output=' + str(archive), commit], env=utc_env, timeout=30)
+            result = subprocess.run(cmd, capture_output=True, timeout=120, env=dict(env, TZ='PST8PDT'))
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads(result.stdout)
             self.assertEqual(report['archive']['sha256'], hashlib.sha256(archive.read_bytes()).hexdigest())
             receipt = base / 'receipt.json'
             receipt.write_bytes(result.stdout)
             partial = subprocess.run(cmd + ['--aggregate', str(receipt)],
-                                     capture_output=True, timeout=30, env=env)
+                                     capture_output=True, timeout=30, env=dict(env, TZ='JST-9'))
             self.assertEqual(partial.returncode, 2, partial.stderr)
             self.assertEqual(json.loads(partial.stdout)['archive'], report['archive'])
             self.assertIn(report['platform'], json.loads(partial.stdout)['platforms'])

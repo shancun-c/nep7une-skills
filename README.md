@@ -256,5 +256,6 @@ python3 tools/rehearse_checkout.py --commit FULL_COMMIT > native-receipt.json
 python3 tools/rehearse_checkout.py --commit FULL_COMMIT --aggregate mac.json linux.json windows.json
 ```
 
-Stored ZIPs avoid differences in compression implementations. The final
+Stored ZIPs and a fixed UTC subprocess timezone avoid differences in
+compression implementations and local ZIP timestamps. The final
 receipt is a packaging rehearsal, not runtime or dependency verification.
